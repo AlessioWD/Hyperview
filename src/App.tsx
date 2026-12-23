@@ -29,6 +29,9 @@ import {
   MgrReviewPage,
   MgrTicketDetailPage,
 } from './pages/manager/ManagerCorePages';
+import { MgrAlarmsPage, MgrLiveMapPage } from './pages/manager/ManagerMonitoringPages';
+import { MgrAnalyticsPage } from './pages/manager/ManagerAnalyticsPage';
+import { PmpDashboardPage, PmpReportsPage } from './pages/exec/ExecPages';
 import {
   AdgBuildingsPage,
   AdgEditorPage,
@@ -75,12 +78,15 @@ export const App: React.FC = () => {
       <Route path="/tech/offline-queue" element={<TechOfflineQueuePage />} />
       <Route path="/tech/history" element={<TechHistoryPage />} />
 
-      {/* A-02 Manajer Gedung (MGR-01..07) */}
+      {/* A-02 Manajer Gedung (MGR-01..10) */}
       <Route path="/dashboard/manager" element={<MgrDashboardPage />} />
       <Route path="/dashboard/manager/queue" element={<MgrQueuePage />} />
       <Route path="/dashboard/manager/tickets/:id" element={<MgrTicketDetailPage />} />
       <Route path="/dashboard/manager/tickets/:id/assign" element={<MgrAssignPage />} />
       <Route path="/dashboard/manager/review/:id" element={<MgrReviewPage />} />
+      <Route path="/dashboard/manager/live-map" element={<MgrLiveMapPage />} />
+      <Route path="/dashboard/manager/alarms" element={<MgrAlarmsPage />} />
+      <Route path="/dashboard/manager/analytics" element={<MgrAnalyticsPage />} />
 
       {/* A-04 Admin Gedung (ADG-01..06) */}
       <Route path="/dashboard/building" element={<AdgBuildingsPage />} />
@@ -96,6 +102,10 @@ export const App: React.FC = () => {
       <Route path="/dashboard/it/network-scan" element={<AdtNetworkScanPage />} />
       <Route path="/dashboard/it/integrations" element={<AdtIntegrationsPage />} />
       <Route path="/dashboard/it/audit-log" element={<AdtAuditLogPage />} />
+
+      {/* A-06 Pimpinan Gedung (PMP-01..03) */}
+      <Route path="/dashboard/exec" element={<PmpDashboardPage />} />
+      <Route path="/dashboard/exec/reports" element={<PmpReportsPage />} />
 
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
