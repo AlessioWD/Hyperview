@@ -1,0 +1,71 @@
+import React from 'react';
+import { Navigate, Route, Routes } from 'react-router-dom';
+import { PortalPage } from './pages/PortalPage';
+import { OccLoginPage, OccOnboardingPage, OccSplashPage } from './pages/occupant/OccupantAuthPages';
+import {
+  OccFloorplanPage,
+  OccHomePage,
+  OccNotificationsPage,
+  OccRatingPage,
+  OccReportNewPage,
+  OccReportSuccessPage,
+  OccScanQrPage,
+  OccTicketDetailPage,
+  OccTicketsPage,
+} from './pages/occupant/OccupantMainPages';
+import {
+  TechEvidencePage,
+  TechHistoryPage,
+  TechTaskDetailPage,
+  TechTasksPage,
+  TechVerifyQrPage,
+  TechWorkPage,
+} from './pages/technician/TechnicianPages';
+import {
+  MgrAssignPage,
+  MgrDashboardPage,
+  MgrQueuePage,
+  MgrReviewPage,
+  MgrTicketDetailPage,
+} from './pages/manager/ManagerCorePages';
+
+export const App: React.FC = () => {
+  return (
+    <Routes>
+      <Route path="/" element={<PortalPage />} />
+
+      {/* A-01 Penghuni (OCC-01..13) */}
+      <Route path="/app/splash" element={<OccSplashPage />} />
+      <Route path="/app/onboarding" element={<OccOnboardingPage />} />
+      <Route path="/app/login" element={<OccLoginPage />} />
+      <Route path="/app/home" element={<OccHomePage />} />
+      <Route path="/app/floorplan" element={<OccFloorplanPage />} />
+      <Route path="/app/scan-qr" element={<OccScanQrPage />} />
+      <Route path="/app/report/new" element={<OccReportNewPage />} />
+      <Route path="/app/report/success/:code" element={<OccReportSuccessPage />} />
+      <Route path="/app/tickets" element={<OccTicketsPage />} />
+      <Route path="/app/tickets/:id" element={<OccTicketDetailPage />} />
+      <Route path="/app/tickets/:id/rating" element={<OccRatingPage />} />
+      <Route path="/app/notifications" element={<OccNotificationsPage />} />
+
+      {/* A-03 Teknisi (TEC-01..06, TEC-09) */}
+      <Route path="/tech/tasks" element={<TechTasksPage />} />
+      <Route path="/tech/tasks/:id" element={<TechTaskDetailPage />} />
+      <Route path="/tech/tasks/:id/verify-qr" element={<TechVerifyQrPage />} />
+      <Route path="/tech/tasks/:id/work" element={<TechWorkPage />} />
+      <Route path="/tech/tasks/:id/evidence" element={<TechEvidencePage />} />
+      <Route path="/tech/history" element={<TechHistoryPage />} />
+
+      {/* A-02 Manajer Gedung (MGR-01..07) */}
+      <Route path="/dashboard/manager" element={<MgrDashboardPage />} />
+      <Route path="/dashboard/manager/queue" element={<MgrQueuePage />} />
+      <Route path="/dashboard/manager/tickets/:id" element={<MgrTicketDetailPage />} />
+      <Route path="/dashboard/manager/tickets/:id/assign" element={<MgrAssignPage />} />
+      <Route path="/dashboard/manager/review/:id" element={<MgrReviewPage />} />
+
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
+  );
+};
+
+export default App;
