@@ -6,6 +6,7 @@ import {
   ClipboardList,
   History,
   Home,
+  LogOut,
   Map,
   QrCode,
   WifiOff,
@@ -30,7 +31,12 @@ export const MobileShell: React.FC<MobileShellProps> = ({
 }) => {
   const navigate = useNavigate();
   const location = useLocation();
-  const { isOffline, notifications, offlineQueue } = useHyperview();
+  const { isOffline, notifications, offlineQueue, logout } = useHyperview();
+
+  const handleLogout = () => {
+    logout();
+    navigate(mode === 'occupant' ? '/app/login' : '/login?role=teknisi');
+  };
 
   const unreadCount = notifications.filter(
     (n) => !n.read && (mode === 'occupant' ? n.role === 'penghuni' : n.role === 'teknisi')
@@ -69,12 +75,23 @@ export const MobileShell: React.FC<MobileShellProps> = ({
             )}
             <h1 className="font-semibold text-base truncate">{title}</h1>
           </div>
-          <Link
-            to="/"
-            className="text-xs bg-white/15 hover:bg-white/25 px-2.5 py-1.5 rounded-lg whitespace-nowrap"
-          >
-            Portal
-          </Link>
+          <div className="flex items-center gap-1.5">
+            <Link
+              to="/"
+              className="text-xs bg-white/15 hover:bg-white/25 px-2.5 py-1.5 rounded-lg whitespace-nowrap"
+            >
+              Portal
+            </Link>
+            <button
+              onClick={handleLogout}
+              className="inline-flex items-center gap-1 text-xs bg-white/15 hover:bg-[#C04842] px-2.5 py-1.5 rounded-lg whitespace-nowrap transition-colors"
+              title="Keluar"
+              aria-label="Keluar"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span>Keluar</span>
+            </button>
+          </div>
         </header>
 
         {isOffline && (

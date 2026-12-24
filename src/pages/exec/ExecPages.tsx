@@ -91,11 +91,161 @@ export const PmpDashboardPage: React.FC = () => {
 
 // PMP-02 & PMP-03: Laporan Kinerja & Energi + Modal Unduh Laporan
 export const PmpReportsPage: React.FC = () => {
-  const { addAuditLog } = useHyperview();
+  const { addAuditLog, tickets } = useHyperview();
   const [showModal, setShowModal] = useState(false);
   const [format, setFormat] = useState<'PDF' | 'Excel'>('PDF');
   const [range, setRange] = useState('Desember 2026');
   const [building, setBuilding] = useState('Semua Gedung');
+
+  const getFilteredData = () => {
+    const energy =
+      building === 'Semua Gedung'
+        ? ENERGY_COMPARE
+        : ENERGY_COMPARE.filter((e) =>
+            e.gedung.toLowerCase().includes(building.split('—')[0].trim().toLowerCase())
+          );
+    const closedCount = tickets.filter((t) => t.status === 'closed').length;
+    const rated = tickets.filter((t) => t.rating);
+    const avgRating =
+      rated.length > 0
+        ? (rated.reduce((sum, t) => sum + (t.rating?.score ?? 0), 0) / rated.length).toFixed(1)
+        : '4.6';
+    const filteredTickets =
+      building === 'Semua Gedung'
+        ? tickets
+        : tickets.filter((t) =>
+            t.buildingName.toLowerCase().includes(building.split('—')[0].trim().toLowerCase())
+          );
+    return { energy, closedCount, avgRating, filteredTickets };
+  };
+
+  const buildReportHtml = () => {
+    const { energy, closedCount, avgRating, filteredTickets } = getFilteredData();
+    const totalKwh = energy.reduce((sum, e) => sum + e.kwh, 0);
+    const printedAt = new Date().toLocaleString('id-ID');
+
+    return `<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <title>Laporan Eksekutif Hyperview — ${range}</title>
+  <style>
+    body { font-family: Arial, Helvetica, sans-serif; color: #1f2937; margin: 28px; font-size: 12px; }
+    .header { border-bottom: 3px solid #1F3864; padding-bottom: 12px; margin-bottom: 20px; display: flex; justify-content: space-between; align-items: flex-end; }
+    .header h1 { color: #1F3864; margin: 0; font-size: 20px; }
+    .header p { margin: 4px 0 0; color: #64748b; font-size: 11px; }
+    .meta { text-align: right; font-size: 11px; color: #475569; }
+    .kpi-grid { display: table; width: 100%; border-collapse: separate; border-spacing: 10px 0; margin: 0 -10px 20px; }
+    .kpi-card { display: table-cell; width: 25%; border: 1px solid #cbd5e1; border-radius: 6px; padding: 12px; background: #f8fafc; }
+    .kpi-label { font-size: 10px; color: #64748b; text-transform: uppercase; font-weight: bold; }
+    .kpi-value { font-size: 20px; font-weight: bold; color: #1F3864; margin-top: 4px; }
+    h2 { font-size: 14px; color: #1F3864; margin: 18px 0 8px; border-left: 4px solid #2E5597; padding-left: 8px; }
+    table { width: 100%; border-collapse: collapse; margin-bottom: 16px; }
+    th, td { border: 1px solid #cbd5e1; padding: 7px 10px; text-align: left; }
+    th { background: #1F3864; color: #ffffff; font-size: 11px; }
+    tr:nth-child(even) td { background: #f8fafc; }
+    .footer { margin-top: 28px; padding-top: 10px; border-top: 1px solid #cbd5e1; font-size: 10px; color: #64748b; display: flex; justify-content: space-between; }
+    @media print {
+      body { margin: 12mm; }
+      .no-print { display: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div>
+      <h1>Laporan Eksekutif Kinerja &amp; Energi — Hyperview</h1>
+      <p>Sistem Manajemen Fasilitas, Pelaporan Kerusakan &amp; Monitoring IoT (PMP-03)</p>
+    </div>
+    <div class="meta">
+      <div><strong>Periode:</strong> ${range}</div>
+      <div><strong>Gedung:</strong> ${building}</div>
+      <div><strong>Dicetak:</strong> ${printedAt}</div>
+    </div>
+  </div>
+
+  <div class="kpi-grid">
+    <div class="kpi-card">
+      <div class="kpi-label">Rata-rata MTTR</div>
+      <div class="kpi-value">2.8 jam</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Total Tiket Selesai</div>
+      <div class="kpi-value">${122 + closedCount}</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Rating Kepuasan</div>
+      <div class="kpi-value">${avgRating} / 5.0</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Total Energi</div>
+      <div class="kpi-value">${totalKwh.toLocaleString('id-ID')} kWh</div>
+    </div>
+  </div>
+
+  <h2>1. Tren Tiket Selesai &amp; MTTR Bulanan</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Bulan</th>
+        <th>Tiket Selesai</th>
+        <th>MTTR (Jam)</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${EXEC_TREND.map(
+        (row) => `<tr><td>${row.bulan} 2026</td><td>${row.selesai}</td><td>${row.mttr}</td></tr>`
+      ).join('')}
+    </tbody>
+  </table>
+
+  <h2>2. Konsumsi Energi per Gedung</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Gedung</th>
+        <th>Konsumsi Listrik (kWh)</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${energy
+        .map((row) => `<tr><td>${row.gedung}</td><td>${row.kwh.toLocaleString('id-ID')}</td></tr>`)
+        .join('')}
+      <tr>
+        <td><strong>Total</strong></td>
+        <td><strong>${totalKwh.toLocaleString('id-ID')}</strong></td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2>3. Ringkasan Tiket Fasilitas (${filteredTickets.length} Tiket)</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Kode</th>
+        <th>Judul</th>
+        <th>Gedung / Ruang</th>
+        <th>Prioritas</th>
+        <th>Status</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${filteredTickets
+        .map(
+          (t) =>
+            `<tr><td>${t.code}</td><td>${t.title}</td><td>${t.buildingName} — ${t.roomName}</td><td>${t.priority}</td><td>${t.status}</td></tr>`
+        )
+        .join('')}
+    </tbody>
+  </table>
+
+  <div class="footer">
+    <span>Dokumen resmi Hyperview — Tercatat pada Audit Log (KF-34)</span>
+    <span>Kepatuhan SLA: 94.2%</span>
+  </div>
+</body>
+</html>`;
+  };
 
   const handleDownload = () => {
     addAuditLog(
@@ -104,10 +254,48 @@ export const PmpReportsPage: React.FC = () => {
       `Mengunduh laporan ${building} periode ${range} dalam format ${format}.`
     );
     setShowModal(false);
+
+    const safeRange = range.replace(/\s+/g, '_');
+    const safeBuilding = building.replace(/[^a-zA-Z0-9]+/g, '_');
+    const reportHtml = buildReportHtml();
+
     if (format === 'PDF') {
-      window.print();
+      const printWindow = window.open('', '_blank', 'width=960,height=720');
+      if (printWindow) {
+        printWindow.document.open();
+        printWindow.document.write(reportHtml);
+        printWindow.document.close();
+        printWindow.focus();
+        setTimeout(() => {
+          printWindow.print();
+        }, 300);
+      } else {
+        // Fallback jika popup diblokir: unduh sebagai file HTML siap cetak
+        const blob = new Blob([reportHtml], { type: 'text/html;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `Laporan_Eksekutif_${safeBuilding}_${safeRange}.html`;
+        a.click();
+        URL.revokeObjectURL(url);
+      }
     } else {
-      alert(`Laporan Excel (${building} — ${range}) berhasil disiapkan dan tercatat di Audit Log.`);
+      // Ekspor Excel (.xls) yang dapat langsung dibuka di Microsoft Excel / LibreOffice
+      const excelHtml = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
+<head><meta charset="UTF-8" /></head>
+<body>${reportHtml.replace(/<!doctype html>[\s\S]*?<body>/i, '').replace(/<\/body>[\s\S]*<\/html>/i, '')}</body>
+</html>`;
+      const blob = new Blob(['\uFEFF' + excelHtml], {
+        type: 'application/vnd.ms-excel;charset=utf-8',
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `Laporan_Eksekutif_${safeBuilding}_${safeRange}.xls`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
     }
   };
 

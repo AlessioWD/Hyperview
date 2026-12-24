@@ -1,15 +1,21 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   BarChart3,
   Building2,
   ClipboardList,
+  Download,
   RefreshCcw,
   ShieldCheck,
   Smartphone,
   Wrench,
 } from 'lucide-react';
 import { useHyperview } from '../context/HyperviewContext';
+
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+}
 
 const ROLES = [
   {
@@ -70,6 +76,38 @@ const ROLES = [
 
 export const PortalPage: React.FC = () => {
   const { tickets, assets, resetDemoData } = useHyperview();
+  const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+  const [isInstalled, setIsInstalled] = useState(false);
+
+  useEffect(() => {
+    const handler = (e: Event) => {
+      e.preventDefault();
+      setInstallPrompt(e as BeforeInstallPromptEvent);
+    };
+    const installedHandler = () => {
+      setIsInstalled(true);
+      setInstallPrompt(null);
+    };
+    window.addEventListener('beforeinstallprompt', handler);
+    window.addEventListener('appinstalled', installedHandler);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', handler);
+      window.removeEventListener('appinstalled', installedHandler);
+    };
+  }, []);
+
+  const handleInstallPwa = async () => {
+    if (installPrompt) {
+      await installPrompt.prompt();
+      const choice = await installPrompt.userChoice;
+      if (choice.outcome === 'accepted') {
+        setIsInstalled(true);
+        setInstallPrompt(null);
+      }
+    } else {
+      alert('Untuk memasang Hyperview sebagai PWA: buka menu browser (⋮) lalu pilih "Install app" / "Add to Home Screen".');
+    }
+  };
 
   return (
     <div className="min-h-screen bg-[#F6F6F6] text-[#262626]">
@@ -104,15 +142,25 @@ export const PortalPage: React.FC = () => {
             tiket dari <strong>OCC-07</strong> langsung masuk ke <strong>MGR-02</strong>, ditugaskan di <strong>MGR-05</strong>,
             dikerjakan di <strong>TEC-01..06</strong>, dan ditutup di <strong>MGR-06</strong>.
           </div>
-          <button
-            onClick={() => {
-              resetDemoData();
-              alert('Data demo berhasil direset ke kondisi awal.');
-            }}
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1F3864] bg-[#E8EFF8] hover:bg-[#d7e5f5] px-3 py-2 rounded-lg shrink-0"
-          >
-            <RefreshCcw className="w-3.5 h-3.5" /> Reset Data Demo
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {!isInstalled && (
+              <button
+                onClick={handleInstallPwa}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-white bg-[#1F3864] hover:bg-[#2E5597] px-3 py-2 rounded-lg"
+              >
+                <Download className="w-3.5 h-3.5" /> Install PWA
+              </button>
+            )}
+            <button
+              onClick={() => {
+                resetDemoData();
+                alert('Data demo berhasil direset ke kondisi awal.');
+              }}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1F3864] bg-[#E8EFF8] hover:bg-[#d7e5f5] px-3 py-2 rounded-lg"
+            >
+              <RefreshCcw className="w-3.5 h-3.5" /> Reset Data Demo
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
