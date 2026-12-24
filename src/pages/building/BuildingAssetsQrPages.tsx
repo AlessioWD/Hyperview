@@ -4,13 +4,19 @@ import { CheckCircle2, Printer, QrCode } from 'lucide-react';
 import { DesktopShell } from '../../components/ui/DesktopShell';
 import { useHyperview } from '../../context/HyperviewContext';
 
-// ADG-04: Penempatan Aset
+// ADG-04: Penempatan Aset & Live Monitoring 2D
 export const AdgAssetsPage: React.FC = () => {
   const { id } = useParams();
   const { buildings, assets } = useHyperview();
   const floor = buildings.flatMap((b) => b.floors).find((f) => f.id === id) ?? buildings[0].floors[0];
   const floorAssets = assets.filter((a) => a.floorId === floor.id);
   const [placed, setPlaced] = useState<Array<{ x: number; y: number; label: string }>>([]);
+  const [liveMode, setLiveMode] = useState(true);
+  const uploadedBg =
+    typeof window !== 'undefined'
+      ? localStorage.getItem(`hyperview_floorplan_image_${floor.id}`) ||
+        localStorage.getItem('hyperview_floorplan_image_f-a1')
+      : null;
 
   const handleSvgClick = (e: React.MouseEvent<SVGSVGElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -22,8 +28,18 @@ export const AdgAssetsPage: React.FC = () => {
   return (
     <DesktopShell
       section="building"
-      title={`Penempatan Aset — ${floor.name}`}
+      title={`Penempatan Aset & Live 2D — ${floor.name}`}
       subtitle="Klik area ruangan untuk menaruh koordinat (posisi_x, posisi_y) aset & sensor baru (ADG-04)"
+      actions={
+        <button
+          onClick={() => setLiveMode((v) => !v)}
+          className={`px-3 py-2 rounded-lg text-xs font-bold ${
+            liveMode ? 'bg-[#226646] text-white' : 'bg-slate-200 text-slate-700'
+          }`}
+        >
+          {liveMode ? '● Live Monitoring 2D: ON' : 'Live Monitoring 2D: OFF'}
+        </button>
+      }
     >
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 bg-white rounded-xl border border-slate-200 p-5">
@@ -32,18 +48,60 @@ export const AdgAssetsPage: React.FC = () => {
             onClick={handleSvgClick}
             className="w-full h-auto bg-slate-50 border border-slate-200 rounded-xl cursor-crosshair"
           >
+            {uploadedBg && (
+              <image
+                href={uploadedBg}
+                x="0"
+                y="0"
+                width="370"
+                height="270"
+                preserveAspectRatio="xMidYMid slice"
+                opacity="0.55"
+              />
+            )}
             {floor.rooms.map((r) => (
               <g key={r.id}>
-                <rect x={r.x} y={r.y} width={r.width} height={r.height} rx={6} fill={r.color ?? '#F6F6F6'} stroke="#94A3B8" strokeWidth={1.5} />
+                <rect
+                  x={r.x}
+                  y={r.y}
+                  width={r.width}
+                  height={r.height}
+                  rx={6}
+                  fill={r.color ?? '#F6F6F6'}
+                  fillOpacity={uploadedBg ? 0.55 : 1}
+                  stroke="#94A3B8"
+                  strokeWidth={1.5}
+                />
                 <text x={r.x + 8} y={r.y + 18} fontSize="10" fontWeight="bold" fill="#1F3864">{r.code}</text>
               </g>
             ))}
-            {floorAssets.map((a) => (
-              <g key={a.id}>
-                <circle cx={a.x} cy={a.y} r={9} fill="#1F3864" />
-                <text x={a.x} y={a.y + 3} textAnchor="middle" fontSize="7" fill="white" fontWeight="bold">A</text>
-              </g>
-            ))}
+            {floorAssets.map((a) => {
+              const pinColor =
+                a.status === 'critical' ? '#C04842' : a.status === 'warning' ? '#D9A030' : '#1F3864';
+              return (
+                <g key={a.id}>
+                  {liveMode && (a.status === 'critical' || a.status === 'warning') && (
+                    <circle cx={a.x} cy={a.y} r={14} fill={pinColor} opacity={0.28}>
+                      <animate attributeName="r" values="10;18;10" dur="1.6s" repeatCount="indefinite" />
+                    </circle>
+                  )}
+                  <circle cx={a.x} cy={a.y} r={9} fill={pinColor} />
+                  <text x={a.x} y={a.y + 3} textAnchor="middle" fontSize="7" fill="white" fontWeight="bold">A</text>
+                  {liveMode && a.sensorValue && (
+                    <text
+                      x={a.x}
+                      y={a.y + 19}
+                      textAnchor="middle"
+                      fontSize="7"
+                      fontWeight="bold"
+                      fill="#1F3864"
+                    >
+                      {a.sensorValue}
+                    </text>
+                  )}
+                </g>
+              );
+            })}
             {placed.map((p, i) => (
               <g key={i}>
                 <circle cx={p.x} cy={p.y} r={8} fill="#226646" />

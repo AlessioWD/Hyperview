@@ -75,8 +75,35 @@ export const AdgBuildingsPage: React.FC = () => {
 export const AdgUploadAiPage: React.FC = () => {
   const navigate = useNavigate();
   const [fileName, setFileName] = useState<string>('');
+  const [previewUrl, setPreviewUrl] = useState<string>('');
+  const [fileError, setFileError] = useState<string>('');
   const [progress, setProgress] = useState(0);
   const [running, setRunning] = useState(false);
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    setFileError('');
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 10 * 1024 * 1024) {
+      setFileError('Ukuran file maksimal 10 MB.');
+      return;
+    }
+    setFileName(file.name);
+    if (file.type.startsWith('image/')) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === 'string') {
+          setPreviewUrl(reader.result);
+          try {
+            localStorage.setItem('hyperview_floorplan_image_f-a1', reader.result);
+          } catch {
+            setFileError('Gambar terlalu besar untuk disimpan di cache browser. Gunakan JPG/PNG terkompresi.');
+          }
+        }
+      };
+      reader.readAsDataURL(file);
+    }
+  };
 
   const startAnalyze = () => {
     setRunning(true);
@@ -97,16 +124,24 @@ export const AdgUploadAiPage: React.FC = () => {
       subtitle="Unggah JPG/PNG/PDF untuk simulasi deteksi poligon ruangan AI Vision (ADG-02)"
     >
       <div className="max-w-2xl bg-white rounded-xl border border-slate-200 p-6 space-y-5">
-        <div className="border-2 border-dashed border-slate-300 rounded-2xl p-8 text-center space-y-2 bg-[#F6F6F6]">
+        <div className="border-2 border-dashed border-slate-300 rounded-2xl p-6 text-center space-y-3 bg-[#F6F6F6]">
           <Upload className="w-10 h-10 mx-auto text-[#1F3864]" />
-          <div className="font-bold text-sm text-[#1F3864]">Pilih File Denah (JPG / PNG / PDF)</div>
+          <div className="font-bold text-sm text-[#1F3864]">Pilih File Denah (JPG / PNG / PDF, maks. 10 MB)</div>
           <input
             type="file"
             accept=".jpg,.jpeg,.png,.pdf"
-            onChange={(e) => setFileName(e.target.files?.[0]?.name ?? '')}
+            onChange={handleFileChange}
             className="text-xs mx-auto"
           />
+          {fileError && <div className="text-xs text-[#C04842] font-semibold">{fileError}</div>}
           {fileName && <div className="text-xs text-[#226646] font-semibold">File terpilih: {fileName}</div>}
+          {previewUrl && (
+            <img
+              src={previewUrl}
+              alt="Pratinjau denah"
+              className="max-h-56 mx-auto rounded-xl border border-slate-200 object-contain bg-white"
+            />
+          )}
         </div>
 
         <button
@@ -159,6 +194,11 @@ export const AdgEditorPage: React.FC = () => {
   const [roomLabels, setRoomLabels] = useState<Record<string, string>>(
     Object.fromEntries(floor.rooms.map((r) => [r.id, r.name]))
   );
+  const uploadedBg =
+    typeof window !== 'undefined'
+      ? localStorage.getItem(`hyperview_floorplan_image_${floor.id}`) ||
+        localStorage.getItem('hyperview_floorplan_image_f-a1')
+      : null;
 
   return (
     <DesktopShell
@@ -177,6 +217,17 @@ export const AdgEditorPage: React.FC = () => {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 bg-white rounded-xl border border-slate-200 p-5">
           <svg viewBox="0 0 370 270" className="w-full h-auto bg-slate-50 border border-slate-200 rounded-xl">
+            {uploadedBg && (
+              <image
+                href={uploadedBg}
+                x="0"
+                y="0"
+                width="370"
+                height="270"
+                preserveAspectRatio="xMidYMid slice"
+                opacity="0.55"
+              />
+            )}
             {floor.rooms.map((r) => {
               const active = r.id === selectedRoomId;
               return (
@@ -188,6 +239,7 @@ export const AdgEditorPage: React.FC = () => {
                     height={r.height}
                     rx={6}
                     fill={active ? '#DCE8F8' : r.color ?? '#F6F6F6'}
+                    fillOpacity={uploadedBg ? 0.6 : 1}
                     stroke={active ? '#1F3864' : '#64748B'}
                     strokeWidth={active ? 3 : 1.5}
                     strokeDasharray={active ? '6 3' : undefined}

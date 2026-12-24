@@ -414,20 +414,60 @@ export const OccReportNewPage: React.FC = () => {
                     type="button"
                     onClick={() => setPhotos(photos.filter((_, i) => i !== idx))}
                     className="absolute top-0.5 right-0.5 bg-[#C04842] text-white text-[10px] w-5 h-5 rounded-full"
+                    aria-label="Hapus foto"
                   >
                     ×
                   </button>
                 </div>
               ))}
               {photos.length < 3 && (
-                <button
-                  type="button"
-                  onClick={() => setPhotos([...photos, SAMPLE_PHOTO_BEFORE])}
-                  className="w-20 h-20 rounded-xl border-2 border-dashed border-slate-300 flex flex-col items-center justify-center text-slate-500 text-[10px]"
-                >
-                  <Camera className="w-5 h-5 mb-0.5" />
-                  Tambah
-                </button>
+                <>
+                  <label className="w-20 h-20 rounded-xl border-2 border-dashed border-[#1F3864] bg-[#E8EFF8]/50 flex flex-col items-center justify-center text-[#1F3864] text-[10px] font-semibold cursor-pointer hover:bg-[#E8EFF8]">
+                    <Camera className="w-5 h-5 mb-0.5" />
+                    Kamera
+                    <input
+                      type="file"
+                      accept="image/*"
+                      capture="environment"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        const reader = new FileReader();
+                        reader.onload = () => {
+                          if (typeof reader.result === 'string') {
+                            setPhotos((prev) => [...prev, reader.result as string].slice(0, 3));
+                          }
+                        };
+                        reader.readAsDataURL(file);
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+                  <label className="w-20 h-20 rounded-xl border-2 border-dashed border-slate-300 flex flex-col items-center justify-center text-slate-600 text-[10px] font-semibold cursor-pointer hover:bg-slate-50">
+                    <span className="text-base leading-none mb-0.5">+</span>
+                    Galeri
+                    <input
+                      type="file"
+                      accept="image/*"
+                      multiple
+                      className="hidden"
+                      onChange={(e) => {
+                        const files = Array.from(e.target.files ?? []).slice(0, 3 - photos.length);
+                        files.forEach((file) => {
+                          const reader = new FileReader();
+                          reader.onload = () => {
+                            if (typeof reader.result === 'string') {
+                              setPhotos((prev) => [...prev, reader.result as string].slice(0, 3));
+                            }
+                          };
+                          reader.readAsDataURL(file);
+                        });
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+                </>
               )}
             </div>
             {errors.photos && <p className="text-[11px] text-[#C04842] mt-1">{errors.photos}</p>}
