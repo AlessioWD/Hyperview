@@ -141,8 +141,8 @@ export const PmpReportsPage: React.FC = () => {
     .kpi-value { font-size: 20px; font-weight: bold; color: #1F3864; margin-top: 4px; }
     h2 { font-size: 14px; color: #1F3864; margin: 18px 0 8px; border-left: 4px solid #2E5597; padding-left: 8px; }
     table { width: 100%; border-collapse: collapse; margin-bottom: 16px; }
-    th, td { border: 1px solid #cbd5e1; padding: 7px 10px; text-align: left; }
-    th { background: #1F3864; color: #ffffff; font-size: 11px; }
+    th, td { border: 1px solid #000000; padding: 7px 10px; text-align: left; }
+    th { background: #1F3864; color: #ffffff; font-size: 11px; border: 1px solid #000000; }
     tr:nth-child(even) td { background: #f8fafc; }
     .footer { margin-top: 28px; padding-top: 10px; border-top: 1px solid #cbd5e1; font-size: 10px; color: #64748b; display: flex; justify-content: space-between; }
     @media print {
@@ -280,10 +280,20 @@ export const PmpReportsPage: React.FC = () => {
         URL.revokeObjectURL(url);
       }
     } else {
-      // Ekspor Excel (.xls) yang dapat langsung dibuka di Microsoft Excel / LibreOffice
+      // Ekspor Excel (.xls) dengan garis tabel hitam solid (#000000)
+      const excelStyle = `<style>
+        body { font-family: Arial, Helvetica, sans-serif; font-size: 12px; color: #000000; }
+        table { border-collapse: collapse; width: 100%; margin-bottom: 14px; }
+        th, td { border: 1px solid #000000; padding: 6px 8px; text-align: left; }
+        th { background-color: #1F3864; color: #FFFFFF; font-weight: bold; border: 1px solid #000000; }
+        h1, h2 { color: #1F3864; }
+      </style>`;
+      const bodyContent = reportHtml
+        .replace(/<!doctype html>[\s\S]*?<body>/i, '')
+        .replace(/<\/body>[\s\S]*<\/html>/i, '');
       const excelHtml = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
-<head><meta charset="UTF-8" /></head>
-<body>${reportHtml.replace(/<!doctype html>[\s\S]*?<body>/i, '').replace(/<\/body>[\s\S]*<\/html>/i, '')}</body>
+<head><meta charset="UTF-8" />${excelStyle}</head>
+<body>${bodyContent}</body>
 </html>`;
       const blob = new Blob(['\uFEFF' + excelHtml], {
         type: 'application/vnd.ms-excel;charset=utf-8',

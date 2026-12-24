@@ -1,4 +1,5 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { isSupabaseConfigured, sbInsertAuditLog, sbUpsert } from '../lib/supabase';
 import {
   AppNotification,
   Asset,
@@ -129,6 +130,7 @@ function loadState(): PersistedState {
 
 export const HyperviewProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [state, setState] = useState<PersistedState>(() => loadState());
+  const syncTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     try {
@@ -136,6 +138,107 @@ export const HyperviewProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     } catch {
       // ignore storage quota errors in demo
     }
+
+    if (!isSupabaseConfigured) return;
+    if (syncTimerRef.current) window.clearTimeout(syncTimerRef.current);
+    syncTimerRef.current = window.setTimeout(() => {
+      // Sync all 6-role collections to Supabase cloud tables
+      sbUpsert(
+        'hv_users',
+        state.users.map((u) => ({
+          id: u.id,
+          name: u.name,
+          email: u.email,
+          role: u.role,
+          active: u.active,
+          requires_2fa: Boolean(u.requires2FA),
+          department: u.department ?? null,
+        }))
+      ).catch(() => {});
+
+      sbUpsert(
+        'hv_buildings',
+        state.buildings.map((b) => ({
+          id: b.id,
+          name: b.name,
+          address: b.address,
+          floors: b.floors,
+        }))
+      ).catch(() => {});
+
+      sbUpsert(
+        'hv_assets',
+        state.assets.map((a) => ({
+          id: a.id,
+          qr_code: a.qrCode,
+          name: a.name,
+          category: a.category,
+          building_id: a.buildingId,
+          floor_id: a.floorId,
+          room_id: a.roomId,
+          room_name: a.roomName,
+          x: a.x,
+          y: a.y,
+          sensor_telemetry: a.sensorValue ? { value: a.sensorValue, lastSeen: a.lastSeen ?? null } : null,
+          status: a.status,
+        }))
+      ).catch(() => {});
+
+      sbUpsert(
+        'hv_tickets',
+        state.tickets.map((t) => ({
+          id: t.id,
+          code: t.code,
+          title: t.title,
+          description: t.description ?? '',
+          category: t.category,
+          priority: t.priority,
+          status: t.status,
+          building_name: t.buildingName,
+          floor_name: t.floorName,
+          room_id: t.roomId,
+          room_name: t.roomName,
+          asset_id: t.assetId,
+          asset_qr: t.assetQr,
+          asset_name: t.assetName,
+          reporter_id: t.reporterId ?? null,
+          assigned_technician_id: t.technicianId ?? null,
+          source: t.source ?? 'manual',
+          photos_before: t.photosBefore ?? [],
+          photos_after: t.photosAfter ?? [],
+          spare_parts: t.spareParts ?? [],
+          action_note: t.actionNote ?? null,
+          revision_note: t.revisionNote ?? null,
+          rejection_reason: t.rejectionReason ?? null,
+          rating: t.rating ?? null,
+          timeline: t.timeline ?? [],
+        }))
+      ).catch(() => {});
+
+      sbUpsert(
+        'hv_notifications',
+        state.notifications.map((n) => ({
+          id: n.id,
+          role: n.role ?? 'penghuni',
+          title: n.title,
+          message: n.message,
+          read: n.read,
+          ticket_id: n.ticketCode ?? null,
+        }))
+      ).catch(() => {});
+
+      sbUpsert(
+        'hv_network_devices',
+        state.networkDevices.map((d) => ({
+          id: d.id,
+          ip: d.ip,
+          mac: d.ip,
+          hostname: d.hostname,
+          device_type: d.type,
+          registered: d.registered,
+        }))
+      ).catch(() => {});
+    }, 600);
   }, [state]);
 
   const appendAudit = (prev: PersistedState, action: string, target: string, detail: string, actor?: User | null): AuditLogEntry[] => {
@@ -149,6 +252,16 @@ export const HyperviewProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       target,
       detail,
     };
+    if (isSupabaseConfigured) {
+      sbInsertAuditLog({
+        id: entry.id,
+        actor_email: actorUser?.email ?? 'system@hyperview.id',
+        actor_role: entry.actorRole,
+        action: entry.action,
+        target: entry.target,
+        detail: entry.detail,
+      }).catch(() => {});
+    }
     return [entry, ...prev.auditLogs];
   };
 

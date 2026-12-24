@@ -12,6 +12,7 @@ import {
   Wrench,
 } from 'lucide-react';
 import { MobileShell } from '../../components/ui/MobileShell';
+import { CameraQrScanner } from '../../components/qr/CameraQrScanner';
 import {
   PriorityBadge,
   StatusBadge,
@@ -221,10 +222,10 @@ export const TechVerifyQrPage: React.FC = () => {
           </div>
         )}
 
-        <div className="bg-[#1F3864] text-white rounded-2xl p-5 text-center space-y-2">
-          <QrCode className="w-16 h-16 mx-auto text-white/90" />
-          <div className="text-xs text-white/80">Pindai QR pada unit atau masukkan kode manual</div>
-        </div>
+        <CameraQrScanner
+          title="Verifikasi QR via Kamera"
+          onScan={(code) => verify(code)}
+        />
 
         <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
           <label className="block text-xs font-bold text-[#1F3864]">Input Manual Kode Aset (Fallback)</label>

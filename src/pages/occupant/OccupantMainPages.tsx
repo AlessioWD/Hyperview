@@ -11,6 +11,7 @@ import {
   Star,
 } from 'lucide-react';
 import { MobileShell } from '../../components/ui/MobileShell';
+import { CameraQrScanner } from '../../components/qr/CameraQrScanner';
 import { PriorityBadge, StatusBadge, formatDateTimeID } from '../../components/ui/Badges';
 import { useHyperview } from '../../context/HyperviewContext';
 import { SAMPLE_PHOTO_BEFORE } from '../../data/mockData';
@@ -224,15 +225,10 @@ export const OccScanQrPage: React.FC = () => {
   return (
     <MobileShell title="Scan QR Aset" mode="occupant" showBack backTo="/app/home">
       <div className="space-y-4">
-        <div className="bg-[#1F3864] text-white rounded-2xl p-6 text-center space-y-3">
-          <div className="w-40 h-40 mx-auto border-2 border-dashed border-white/60 rounded-2xl flex flex-col items-center justify-center bg-white/5">
-            <QrCode className="w-16 h-16 text-white/90" />
-            <span className="text-[11px] text-white/70 mt-2">Area Kamera Pemindai</span>
-          </div>
-          <p className="text-xs text-white/80">
-            Arahkan kamera ke stiker QR aset atau gunakan simulasi / input manual di bawah.
-          </p>
-        </div>
+        <CameraQrScanner
+          title="Kamera Pemindai QR Aset"
+          onScan={(code) => handleSubmit(code)}
+        />
 
         <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
           <div className="font-bold text-sm text-[#1F3864]">Input Kode Aset Manual (Fallback)</div>

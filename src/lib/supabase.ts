@@ -1,7 +1,8 @@
 // Lightweight Supabase REST helper (no extra heavy SDK bundle required)
-export const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL ?? 'https://igppkiwhniekapamdkbo.supabase.co';
+const env = (import.meta as unknown as { env?: Record<string, string | undefined> }).env ?? {};
+export const SUPABASE_URL = env.VITE_SUPABASE_URL ?? 'https://igppkiwhniekapamdkbo.supabase.co';
 export const SUPABASE_ANON_KEY =
-  import.meta.env.VITE_SUPABASE_ANON_KEY ?? 'sb_publishable_cWTFo6GU5yp19YSR5eOcKQ_qRkMMz06';
+  env.VITE_SUPABASE_ANON_KEY ?? 'sb_publishable_cWTFo6GU5yp19YSR5eOcKQ_qRkMMz06';
 
 export const isSupabaseConfigured = Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
 
