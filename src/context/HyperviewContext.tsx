@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
-import { isSupabaseConfigured, sbInsertAuditLog, sbUpsert } from '../lib/supabase';
+import { isSupabaseConfigured, sbInsertAuditLog, sbSelect, sbUpsert } from '../lib/supabase';
 import {
   AppNotification,
   Asset,
@@ -131,6 +131,119 @@ function loadState(): PersistedState {
 export const HyperviewProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [state, setState] = useState<PersistedState>(() => loadState());
   const syncTimerRef = useRef<number | null>(null);
+  const hasHydratedCloudRef = useRef(false);
+  const isPullingRef = useRef(false);
+
+  // Pull shared cloud data from Supabase on mount and every 5 seconds
+  useEffect(() => {
+    if (!isSupabaseConfigured) return;
+
+    const pullFromCloud = async () => {
+      if (isPullingRef.current || !navigator.onLine) return;
+      isPullingRef.current = true;
+      try {
+        const [
+          cloudTickets,
+          cloudNotifications,
+          cloudAuditLogs,
+        ] = await Promise.all([
+          sbSelect<Record<string, any>>('hv_tickets', 'order=updated_at.desc'),
+          sbSelect<Record<string, any>>('hv_notifications', 'order=created_at.desc'),
+          sbSelect<Record<string, any>>('hv_audit_logs', 'order=created_at.desc'),
+        ]);
+
+        setState((prev) => {
+          const nextTickets: Ticket[] =
+            cloudTickets.length > 0
+              ? cloudTickets.map((t) => ({
+                  id: t.id,
+                  code: t.code,
+                  title: t.title,
+                  description: t.description ?? '',
+                  category: t.category as TicketCategory,
+                  priority: t.priority as TicketPriority,
+                  slaHours:
+                    t.priority === 'darurat' ? 2 : t.priority === 'tinggi' ? 6 : 24,
+                  slaDeadline:
+                    prev.tickets.find((x) => x.id === t.id)?.slaDeadline ??
+                    new Date(Date.now() + 6 * 3600_000).toISOString(),
+                  status: t.status,
+                  buildingName: t.building_name,
+                  floorName: t.floor_name,
+                  roomId: t.room_id,
+                  roomName: t.room_name,
+                  assetId: t.asset_id,
+                  assetQr: t.asset_qr,
+                  assetName: t.asset_name,
+                  reporterId: t.reporter_id ?? 'u-occ-1',
+                  reporterName:
+                    prev.users.find((u) => u.id === t.reporter_id)?.name ??
+                    prev.tickets.find((x) => x.id === t.id)?.reporterName ??
+                    'Penghuni Gedung',
+                  technicianId: t.assigned_technician_id ?? undefined,
+                  technicianName: t.assigned_technician_id
+                    ? prev.users.find((u) => u.id === t.assigned_technician_id)?.name
+                    : undefined,
+                  source: (t.source ?? 'manual') as 'manual' | 'iot_alarm',
+                  photosBefore: Array.isArray(t.photos_before) ? t.photos_before : [],
+                  photosAfter: Array.isArray(t.photos_after) ? t.photos_after : [],
+                  spareParts: Array.isArray(t.spare_parts) ? t.spare_parts : [],
+                  actionNote: t.action_note ?? undefined,
+                  revisionNote: t.revision_note ?? undefined,
+                  rejectionReason: t.rejection_reason ?? undefined,
+                  rating: t.rating ?? undefined,
+                  timeline: Array.isArray(t.timeline) ? t.timeline : [],
+                  createdAt: t.created_at ?? new Date().toISOString(),
+                  updatedAt: t.updated_at ?? new Date().toISOString(),
+                }))
+              : prev.tickets;
+
+          const nextNotifs: AppNotification[] =
+            cloudNotifications.length > 0
+              ? cloudNotifications.map((n) => ({
+                  id: n.id,
+                  role: n.role as UserRole,
+                  title: n.title,
+                  message: n.message,
+                  read: Boolean(n.read),
+                  ticketCode: n.ticket_id ?? undefined,
+                  severity: 'info',
+                  createdAt: n.created_at ?? new Date().toISOString(),
+                }))
+              : prev.notifications;
+
+          const nextAudit: AuditLogEntry[] =
+            cloudAuditLogs.length > 0
+              ? cloudAuditLogs.map((l) => ({
+                  id: l.id,
+                  timestamp: l.created_at ?? new Date().toISOString(),
+                  actorName: l.actor_email ?? 'Sistem',
+                  actorRole: (l.actor_role ?? 'admin_it') as UserRole,
+                  action: l.action,
+                  target: l.target,
+                  detail: l.detail,
+                }))
+              : prev.auditLogs;
+
+          return {
+            ...prev,
+            tickets: nextTickets,
+            notifications: nextNotifs,
+            auditLogs: nextAudit,
+          };
+        });
+      } catch {
+        // Keep local cache if offline or temporary network error
+      } finally {
+        hasHydratedCloudRef.current = true;
+        isPullingRef.current = false;
+      }
+    };
+
+    pullFromCloud();
+    const interval = window.setInterval(pullFromCloud, 5000);
+    return () => window.clearInterval(interval);
+  }, []);
 
   useEffect(() => {
     try {
@@ -139,7 +252,7 @@ export const HyperviewProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       // ignore storage quota errors in demo
     }
 
-    if (!isSupabaseConfigured) return;
+    if (!isSupabaseConfigured || !hasHydratedCloudRef.current) return;
     if (syncTimerRef.current) window.clearTimeout(syncTimerRef.current);
     syncTimerRef.current = window.setTimeout(() => {
       // Sync all 6-role collections to Supabase cloud tables
