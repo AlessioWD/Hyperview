@@ -46,7 +46,7 @@ export const AdgAssetsPage: React.FC = () => {
           <svg
             viewBox="0 0 370 270"
             onClick={handleSvgClick}
-            className="w-full h-auto bg-slate-50 border border-slate-200 rounded-xl cursor-crosshair"
+            className="w-full h-auto bg-white border border-slate-200 rounded-xl cursor-crosshair"
           >
             {uploadedBg && (
               <image
@@ -55,11 +55,11 @@ export const AdgAssetsPage: React.FC = () => {
                 y="0"
                 width="370"
                 height="270"
-                preserveAspectRatio="xMidYMid slice"
-                opacity="0.55"
+                preserveAspectRatio="xMidYMid meet"
+                opacity="1"
               />
             )}
-            {floor.rooms.map((r) => (
+            {!uploadedBg && floor.rooms.map((r) => (
               <g key={r.id}>
                 <rect
                   x={r.x}
@@ -68,7 +68,6 @@ export const AdgAssetsPage: React.FC = () => {
                   height={r.height}
                   rx={6}
                   fill={r.color ?? '#F6F6F6'}
-                  fillOpacity={uploadedBg ? 0.55 : 1}
                   stroke="#94A3B8"
                   strokeWidth={1.5}
                 />
@@ -148,6 +147,12 @@ export const AdgPublishPage: React.FC = () => {
     'Kode QR unik telah dibuat untuk seluruh aset aktif',
     'Tidak ada tumpang tindih batas ruangan',
   ];
+  const [checkedItems, setCheckedItems] = useState<boolean[]>(checks.map(() => false));
+  const allChecked = checkedItems.every(Boolean);
+
+  const toggleCheck = (idx: number) => {
+    setCheckedItems((prev) => prev.map((v, i) => (i === idx ? !v : v)));
+  };
 
   return (
     <DesktopShell
@@ -157,28 +162,52 @@ export const AdgPublishPage: React.FC = () => {
     >
       <div className="max-w-xl bg-white rounded-xl border border-slate-200 p-6 space-y-5">
         <div className="space-y-2">
-          <div className="font-bold text-sm text-[#1F3864]">Checklist Kelengkapan Publikasi</div>
-          {checks.map((c) => (
-            <div key={c} className="flex items-center gap-2 text-xs text-slate-700 bg-[#F6F6F6] p-3 rounded-lg">
-              <CheckCircle2 className="w-4 h-4 text-[#226646] shrink-0" />
+          <div className="font-bold text-sm text-[#1F3864]">
+            Checklist Kelengkapan Publikasi ({checkedItems.filter(Boolean).length}/{checks.length})
+          </div>
+          {checks.map((c, idx) => (
+            <label
+              key={c}
+              className={`flex items-center gap-3 text-xs p-3 rounded-lg border cursor-pointer transition-colors ${
+                checkedItems[idx]
+                  ? 'bg-[#EAF4EE] border-[#226646]/40 text-[#226646] font-semibold'
+                  : 'bg-[#F6F6F6] border-slate-200 text-slate-700 hover:bg-slate-100'
+              }`}
+            >
+              <input
+                type="checkbox"
+                checked={checkedItems[idx]}
+                onChange={() => toggleCheck(idx)}
+                className="w-4 h-4 accent-[#226646] cursor-pointer shrink-0"
+              />
               <span>{c}</span>
-            </div>
+            </label>
           ))}
         </div>
 
         {publishedNow || floor.status === 'published' ? (
           <div className="p-4 rounded-xl bg-[#EAF4EE] border border-[#226646]/30 text-sm font-bold text-[#226646] text-center">
-            ✓ Denah berstatus PUBLISHED dan aktif di aplikasi penghuni &amp; live map.
+            ✓ Denah berstatus PUBLISHED dan aktif di menu Denah aplikasi Penghuni.
           </div>
         ) : (
           <button
+            disabled={!allChecked}
             onClick={() => {
+              const img =
+                localStorage.getItem(`hyperview_floorplan_image_${floor.id}`) ||
+                localStorage.getItem('hyperview_floorplan_image_f-a1');
+              if (img) {
+                try {
+                  localStorage.setItem('hyperview_published_floorplan_image', img);
+                  localStorage.setItem(`hyperview_published_floorplan_image_${floor.id}`, img);
+                } catch {}
+              }
               publishFloor(ownerBuilding.id, floor.id);
               setPublishedNow(true);
             }}
-            className="w-full py-3 bg-[#226646] hover:bg-[#1b5238] text-white font-bold rounded-xl text-sm"
+            className="w-full py-3 bg-[#226646] hover:bg-[#1b5238] disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-bold rounded-xl text-sm transition-colors"
           >
-            Publikasikan Denah Sekarang
+            {allChecked ? 'Publikasikan Denah Sekarang' : 'Centang Semua Checklist untuk Memublikasikan'}
           </button>
         )}
       </div>

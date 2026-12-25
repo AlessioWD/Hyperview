@@ -131,44 +131,84 @@ export const OccFloorplanPage: React.FC = () => {
         </div>
 
         <div className="bg-white rounded-2xl border border-slate-200 p-3">
-          <div className="text-[11px] text-slate-500 mb-2">Ketuk ruangan pada denah SVG di bawah:</div>
-          <svg viewBox="0 0 370 270" className="w-full h-auto border border-slate-200 rounded-xl bg-slate-50">
-            {floor.rooms.map((r) => {
-              const isSelected = r.id === selectedRoomId;
+          <div className="text-[11px] text-slate-500 mb-2">
+            {(() => {
+              const pub =
+                typeof window !== 'undefined'
+                  ? localStorage.getItem(`hyperview_published_floorplan_image_${floor.id}`) ||
+                    localStorage.getItem('hyperview_published_floorplan_image') ||
+                    localStorage.getItem(`hyperview_floorplan_image_${floor.id}`)
+                  : null;
+              return pub
+                ? 'Denah terbaru hasil publikasi Admin Gedung — ketuk area ruangan:'
+                : 'Ketuk ruangan pada denah SVG di bawah:';
+            })()}
+          </div>
+          <svg viewBox="0 0 370 270" className="w-full h-auto border border-slate-200 rounded-xl bg-white">
+            {(() => {
+              const pub =
+                typeof window !== 'undefined'
+                  ? localStorage.getItem(`hyperview_published_floorplan_image_${floor.id}`) ||
+                    localStorage.getItem('hyperview_published_floorplan_image') ||
+                    localStorage.getItem(`hyperview_floorplan_image_${floor.id}`)
+                  : null;
               return (
-                <g key={r.id} onClick={() => setSelectedRoomId(r.id)} className="cursor-pointer">
-                  <rect
-                    x={r.x}
-                    y={r.y}
-                    width={r.width}
-                    height={r.height}
-                    rx={8}
-                    fill={isSelected ? '#DCE8F8' : r.color ?? '#F6F6F6'}
-                    stroke={isSelected ? '#1F3864' : '#94A3B8'}
-                    strokeWidth={isSelected ? 3 : 1.5}
-                  />
-                  <text
-                    x={r.x + r.width / 2}
-                    y={r.y + r.height / 2 - 4}
-                    textAnchor="middle"
-                    fontSize="11"
-                    fontWeight="bold"
-                    fill="#1F3864"
-                  >
-                    {r.code}
-                  </text>
-                  <text
-                    x={r.x + r.width / 2}
-                    y={r.y + r.height / 2 + 12}
-                    textAnchor="middle"
-                    fontSize="9"
-                    fill="#475569"
-                  >
-                    {r.name.slice(0, 18)}
-                  </text>
-                </g>
+                <>
+                  {pub && (
+                    <image
+                      href={pub}
+                      x="0"
+                      y="0"
+                      width="370"
+                      height="270"
+                      preserveAspectRatio="xMidYMid meet"
+                      opacity="1"
+                    />
+                  )}
+                  {floor.rooms.map((r) => {
+                    const isSelected = r.id === selectedRoomId;
+                    return (
+                      <g key={r.id} onClick={() => setSelectedRoomId(r.id)} className="cursor-pointer">
+                        <rect
+                          x={r.x}
+                          y={r.y}
+                          width={r.width}
+                          height={r.height}
+                          rx={8}
+                          fill={pub ? (isSelected ? 'rgba(31,56,100,0.14)' : 'transparent') : (isSelected ? '#DCE8F8' : r.color ?? '#F6F6F6')}
+                          stroke={isSelected ? '#1F3864' : pub ? 'rgba(31,56,100,0.35)' : '#94A3B8'}
+                          strokeWidth={isSelected ? 2.5 : 1.2}
+                          strokeDasharray={pub ? '4 2' : undefined}
+                        />
+                        {!pub && (
+                          <>
+                            <text
+                              x={r.x + r.width / 2}
+                              y={r.y + r.height / 2 - 4}
+                              textAnchor="middle"
+                              fontSize="11"
+                              fontWeight="bold"
+                              fill="#1F3864"
+                            >
+                              {r.code}
+                            </text>
+                            <text
+                              x={r.x + r.width / 2}
+                              y={r.y + r.height / 2 + 12}
+                              textAnchor="middle"
+                              fontSize="9"
+                              fill="#475569"
+                            >
+                              {r.name.slice(0, 18)}
+                            </text>
+                          </>
+                        )}
+                      </g>
+                    );
+                  })}
+                </>
               );
-            })}
+            })()}
           </svg>
         </div>
 

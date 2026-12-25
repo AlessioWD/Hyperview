@@ -199,6 +199,7 @@ export const AdgEditorPage: React.FC = () => {
       ? localStorage.getItem(`hyperview_floorplan_image_${floor.id}`) ||
         localStorage.getItem('hyperview_floorplan_image_f-a1')
       : null;
+  const [showRoomOverlay, setShowRoomOverlay] = useState(!uploadedBg);
 
   return (
     <DesktopShell
@@ -206,17 +207,31 @@ export const AdgEditorPage: React.FC = () => {
       title={`Editor Denah Hasil AI — ${floor.name}`}
       subtitle="Koreksi label nama ruangan dan batas poligon sebelum penempatan aset (ADG-03)"
       actions={
-        <Link
-          to={`/dashboard/building/assets/${floor.id}`}
-          className="px-4 py-2 bg-[#1F3864] text-white rounded-lg text-sm font-semibold"
-        >
-          Lanjut Penempatan Aset →
-        </Link>
+        <div className="flex items-center gap-2">
+          {uploadedBg && (
+            <button
+              onClick={() => setShowRoomOverlay((v) => !v)}
+              className={`px-3 py-2 rounded-lg text-xs font-semibold border ${
+                showRoomOverlay
+                  ? 'bg-[#E8EFF8] border-[#1F3864] text-[#1F3864]'
+                  : 'bg-white border-slate-300 text-slate-700'
+              }`}
+            >
+              {showRoomOverlay ? 'Sembunyikan Kotak Overlay' : 'Tampilkan Overlay Ruangan'}
+            </button>
+          )}
+          <Link
+            to={`/dashboard/building/assets/${floor.id}`}
+            className="px-4 py-2 bg-[#1F3864] text-white rounded-lg text-sm font-semibold"
+          >
+            Lanjut Penempatan Aset →
+          </Link>
+        </div>
       }
     >
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 bg-white rounded-xl border border-slate-200 p-5">
-          <svg viewBox="0 0 370 270" className="w-full h-auto bg-slate-50 border border-slate-200 rounded-xl">
+          <svg viewBox="0 0 370 270" className="w-full h-auto bg-white border border-slate-200 rounded-xl">
             {uploadedBg && (
               <image
                 href={uploadedBg}
@@ -224,11 +239,11 @@ export const AdgEditorPage: React.FC = () => {
                 y="0"
                 width="370"
                 height="270"
-                preserveAspectRatio="xMidYMid slice"
-                opacity="0.55"
+                preserveAspectRatio="xMidYMid meet"
+                opacity="1"
               />
             )}
-            {floor.rooms.map((r) => {
+            {showRoomOverlay && floor.rooms.map((r) => {
               const active = r.id === selectedRoomId;
               return (
                 <g key={r.id} onClick={() => setSelectedRoomId(r.id)} className="cursor-pointer">
@@ -238,11 +253,10 @@ export const AdgEditorPage: React.FC = () => {
                     width={r.width}
                     height={r.height}
                     rx={6}
-                    fill={active ? '#DCE8F8' : r.color ?? '#F6F6F6'}
-                    fillOpacity={uploadedBg ? 0.6 : 1}
+                    fill={uploadedBg ? (active ? 'rgba(31,56,100,0.12)' : 'transparent') : (active ? '#DCE8F8' : r.color ?? '#F6F6F6')}
                     stroke={active ? '#1F3864' : '#64748B'}
-                    strokeWidth={active ? 3 : 1.5}
-                    strokeDasharray={active ? '6 3' : undefined}
+                    strokeWidth={active ? 2.5 : 1.2}
+                    strokeDasharray={active ? '6 3' : uploadedBg ? '4 2' : undefined}
                   />
                   <text x={r.x + r.width / 2} y={r.y + r.height / 2 - 4} textAnchor="middle" fontSize="11" fontWeight="bold" fill="#1F3864">
                     {r.code}
