@@ -1,17 +1,40 @@
 import { Room } from '../types/hyperview';
 
+function computeOtsuThreshold(gray: Uint8Array): number {
+  const hist = new Uint32Array(256);
+  for (let i = 0; i < gray.length; i++) hist[gray[i]]++;
+  const total = gray.length;
+  let sum = 0;
+  for (let i = 0; i < 256; i++) sum += i * hist[i];
+  let sumB = 0;
+  let wB = 0;
+  let maxVar = 0;
+  let threshold = 140;
+  for (let t = 0; t < 256; t++) {
+    wB += hist[t];
+    if (wB === 0) continue;
+    const wF = total - wB;
+    if (wF === 0) break;
+    sumB += t * hist[t];
+    const mB = sumB / wB;
+    const mF = (sum - sumB) / wF;
+    const between = wB * wF * (mB - mF) * (mB - mF);
+    if (between > maxVar) {
+      maxVar = between;
+      threshold = t;
+    }
+  }
+  return Math.max(80, Math.min(200, threshold));
+}
+
 /**
- * Client-side Computer Vision room detector using HTML5 Canvas ImageData.
- * 1. Grayscale + Binary Thresholding (separates dark walls from bright room interiors)
- * 2. Light morphological dilation on walls to close small door gaps
- * 3. Flood-fill Connected Component Labeling (ignores border-touching background)
- * 4. Noise filtering + bounding box extraction in SVG coordinate space (370 x 270)
- * 5. Top-to-bottom, left-to-right sorting with sequential R-101, R-102... naming
+ * Universal client-side Computer Vision room detector.
+ * Supports AutoCAD thin lines, scanned plans, blueprints, and AI-generated floorplans.
  */
 export function detectRoomsFromImage(
   dataUrl: string,
   floorId: string,
-  wallThreshold = 140
+  manualThreshold?: number
 ): Promise<Room[]> {
   return new Promise((resolve) => {
     const img = new Image();
@@ -19,6 +42,7 @@ export function detectRoomsFromImage(
     img.onload = () => {
       const W = 370;
       const H = 270;
+      const totalArea = W * H;
       const canvas = document.createElement('canvas');
       canvas.width = W;
       canvas.height = H;
@@ -28,7 +52,6 @@ export function detectRoomsFromImage(
         return;
       }
 
-      // Draw image fitted cleanly inside exact 370x270 SVG coordinate space
       ctx.fillStyle = '#FFFFFF';
       ctx.fillRect(0, 0, W, H);
       const scale = Math.min(W / img.width, H / img.height);
@@ -39,15 +62,20 @@ export function detectRoomsFromImage(
       ctx.drawImage(img, offX, offY, drawW, drawH);
 
       const { data } = ctx.getImageData(0, 0, W, H);
-
-      // Step 1: Binary wall map (1 = wall/dark, 0 = room/bright)
-      const wall = new Uint8Array(W * H);
+      const gray = new Uint8Array(W * H);
       for (let i = 0; i < W * H; i++) {
-        const lum = 0.299 * data[i * 4] + 0.587 * data[i * 4 + 1] + 0.114 * data[i * 4 + 2];
-        wall[i] = lum < wallThreshold ? 1 : 0;
+        gray[i] = Math.round(0.299 * data[i * 4] + 0.587 * data[i * 4 + 1] + 0.114 * data[i * 4 + 2]);
       }
 
-      // Step 2: Light 1px dilation on walls to close small door gaps
+      const threshold = manualThreshold ?? computeOtsuThreshold(gray);
+
+      // Binary wall map (1 = dark wall, 0 = bright room)
+      const wall = new Uint8Array(W * H);
+      for (let i = 0; i < W * H; i++) {
+        wall[i] = gray[i] < threshold ? 1 : 0;
+      }
+
+      // Light 1px dilation to close small door gaps
       const closed = new Uint8Array(wall);
       for (let y = 1; y < H - 1; y++) {
         for (let x = 1; x < W - 1; x++) {
@@ -60,9 +88,8 @@ export function detectRoomsFromImage(
         }
       }
 
-      // Step 3: Flood-fill connected components on bright interior pixels
       const visited = new Uint8Array(W * H);
-      const boxes: Array<{ x: number; y: number; width: number; height: number; area: number }> = [];
+      const rawBoxes: Array<{ x: number; y: number; width: number; height: number; area: number }> = [];
       const stack: number[] = [];
 
       for (let y = 1; y < H - 1; y++) {
@@ -106,23 +133,49 @@ export function detectRoomsFromImage(
 
           const bw = maxX - minX + 1;
           const bh = maxY - minY + 1;
-          // Filter out exterior background and tiny text/symbol noise
-          if (!touchesBorder && area >= 220 && bw >= 18 && bh >= 18 && bw < W - 10 && bh < H - 10) {
-            boxes.push({ x: minX, y: minY, width: bw, height: bh, area });
+          const boxArea = bw * bh;
+
+          // Filter: ignore exterior background, noise (<1.2% total), and outer envelope (>70% total)
+          if (
+            !touchesBorder &&
+            area >= totalArea * 0.004 &&
+            boxArea >= totalArea * 0.012 &&
+            boxArea <= totalArea * 0.70 &&
+            bw >= 18 &&
+            bh >= 18
+          ) {
+            rawBoxes.push({ x: minX, y: minY, width: bw, height: bh, area: boxArea });
           }
         }
       }
 
-      // Sort top-to-bottom, left-to-right (row bucketed by 24px)
-      boxes.sort((a, b) => {
+      // Anti-nested filtering: drop any huge box that strictly contains 2+ smaller boxes
+      const filtered = rawBoxes.filter((outer, idx) => {
+        let containedCount = 0;
+        for (let j = 0; j < rawBoxes.length; j++) {
+          if (idx === j) continue;
+          const inner = rawBoxes[j];
+          if (
+            inner.x >= outer.x &&
+            inner.y >= outer.y &&
+            inner.x + inner.width <= outer.x + outer.width &&
+            inner.y + inner.height <= outer.y + outer.height
+          ) {
+            containedCount++;
+          }
+        }
+        return containedCount < 2;
+      });
+
+      // Sort top-to-bottom, left-to-right
+      filtered.sort((a, b) => {
         const rowA = Math.floor(a.y / 24);
         const rowB = Math.floor(b.y / 24);
         if (rowA !== rowB) return rowA - rowB;
         return a.x - b.x;
       });
 
-      // Limit to top 20 valid rooms to avoid clutter
-      const rooms: Room[] = boxes.slice(0, 20).map((b, i) => ({
+      const rooms: Room[] = filtered.slice(0, 20).map((b, i) => ({
         id: `r-ai-${Date.now()}-${i}`,
         floorId,
         code: `R-${101 + i}`,
