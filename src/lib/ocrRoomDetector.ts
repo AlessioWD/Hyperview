@@ -111,7 +111,7 @@ export async function detectRoomsWithOcr(
     await worker.setParameters({
       tessedit_pageseg_mode: PSM.SPARSE_TEXT,
     });
-    const result = await worker.recognize(dataUrl);
+    const result = await worker.recognize(dataUrl, {}, { blocks: true, text: true });
     console.log('[OCR] Raw text:', result.data.text);
 
     const lines = extractLinesFromTesseract(result.data);
@@ -167,6 +167,7 @@ export async function detectRoomsWithOcr(
       };
     });
 
+    console.log('[OCR] Detected rooms:', rooms);
     onProgress?.(100, `Selesai! ${rooms.length} label ruangan terdeteksi.`);
     return rooms;
   } finally {
