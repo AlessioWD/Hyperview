@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Building2, CheckCircle2, RotateCcw, Sparkles, Upload } from 'lucide-react';
 import { DesktopShell } from '../../components/ui/DesktopShell';
 import { useHyperview } from '../../context/HyperviewContext';
+import { vectorizeFloorplanToBlueprint } from '../../lib/floorplanVectorizer';
 
 // ADG-01: Gedung, Lantai & Denah
 export const AdgBuildingsPage: React.FC = () => {
@@ -103,13 +104,19 @@ export const AdgUploadAiPage: React.FC = () => {
     setFileName(file.name);
     if (file.type.startsWith('image/')) {
       const reader = new FileReader();
-      reader.onload = () => {
+      reader.onload = async () => {
         if (typeof reader.result === 'string') {
-          setPreviewUrl(reader.result);
           try {
-            localStorage.setItem('hyperview_floorplan_image_f-a1', reader.result);
+            const blueprintUrl = await vectorizeFloorplanToBlueprint(reader.result);
+            setPreviewUrl(blueprintUrl);
+            localStorage.setItem('hyperview_floorplan_image_f-a1', blueprintUrl);
           } catch {
-            setFileError('Gambar terlalu besar untuk disimpan di cache browser. Gunakan JPG/PNG terkompresi.');
+            setPreviewUrl(reader.result);
+            try {
+              localStorage.setItem('hyperview_floorplan_image_f-a1', reader.result);
+            } catch {
+              setFileError('Gambar terlalu besar untuk disimpan di cache browser.');
+            }
           }
         }
       };
@@ -206,12 +213,17 @@ export const AdgEditorPage: React.FC = () => {
   const [roomLabels, setRoomLabels] = useState<Record<string, string>>(
     Object.fromEntries(floor.rooms.map((r) => [r.id, r.name]))
   );
+  const blueprintUrl =
+    typeof window !== 'undefined'
+      ? localStorage.getItem(`hyperview_floorplan_image_${floor.id}`) ||
+        localStorage.getItem('hyperview_floorplan_image_f-a1')
+      : null;
 
   return (
     <DesktopShell
       section="building"
       title={`Editor Denah 2D Hasil AI — ${floor.name}`}
-      subtitle="Rancangan vektor 2D CAD hasil konversi sistem Hyperview (bukan JPG/PNG mentah · ADG-03)"
+      subtitle="Rancangan vektor 2D CAD hasil konversi otomatis sistem Hyperview dari gambar denah (ADG-03)"
       actions={
         <Link
           to={`/dashboard/building/assets/${floor.id}`}
@@ -224,8 +236,10 @@ export const AdgEditorPage: React.FC = () => {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 bg-white rounded-xl border border-slate-200 p-5 space-y-2">
           <div className="flex items-center justify-between text-[11px] text-slate-500">
-            <span className="font-semibold text-[#1F3864]">Mode: 2D Architectural Floor Plan (Vector SVG)</span>
-            <span>Skala 1:100 · Grid 10px</span>
+            <span className="font-semibold text-[#1F3864]">
+              Mode: {blueprintUrl ? '2D CAD Blueprint Hasil Olahan AI Vision' : '2D Architectural Vector Default'}
+            </span>
+            <span>Skala 1:100 · Grid 16px</span>
           </div>
           <svg viewBox="0 0 370 270" className="w-full h-auto bg-[#F8FAFC] border-2 border-[#1F3864] rounded-xl">
             <defs>
@@ -234,40 +248,51 @@ export const AdgEditorPage: React.FC = () => {
               </pattern>
             </defs>
             <rect width="370" height="270" fill="url(#cadGrid)" />
-            {/* Dinding luar utama */}
-            <rect x="8" y="8" width="354" height="254" fill="none" stroke="#1F3864" strokeWidth="4" />
-            {floor.rooms.map((r) => {
-              const active = r.id === selectedRoomId;
-              return (
-                <g key={r.id} onClick={() => setSelectedRoomId(r.id)} className="cursor-pointer">
-                  <rect
-                    x={r.x}
-                    y={r.y}
-                    width={r.width}
-                    height={r.height}
-                    rx={2}
-                    fill={active ? '#DCE8F8' : '#FFFFFF'}
-                    stroke="#1F3864"
-                    strokeWidth={active ? 3 : 2}
-                  />
-                  {/* Simbol bukaan pintu 2D */}
-                  <line x1={r.x + 12} y1={r.y + r.height} x2={r.x + 28} y2={r.y + r.height} stroke="#FFFFFF" strokeWidth="3.5" />
-                  <path
-                    d={`M ${r.x + 12} ${r.y + r.height} A 16 16 0 0 0 ${r.x + 28} ${r.y + r.height - 16}`}
-                    fill="none"
-                    stroke="#2E5597"
-                    strokeWidth="1"
-                    strokeDasharray="2 2"
-                  />
-                  <text x={r.x + r.width / 2} y={r.y + r.height / 2 - 4} textAnchor="middle" fontSize="11" fontWeight="bold" fill="#1F3864">
-                    {r.code}
-                  </text>
-                  <text x={r.x + r.width / 2} y={r.y + r.height / 2 + 12} textAnchor="middle" fontSize="9" fill="#334155">
-                    {(roomLabels[r.id] ?? r.name).slice(0, 20)}
-                  </text>
-                </g>
-              );
-            })}
+            {blueprintUrl ? (
+              <image
+                href={blueprintUrl}
+                x="0"
+                y="0"
+                width="370"
+                height="270"
+                preserveAspectRatio="xMidYMid meet"
+              />
+            ) : (
+              <>
+                <rect x="8" y="8" width="354" height="254" fill="none" stroke="#1F3864" strokeWidth="4" />
+                {floor.rooms.map((r) => {
+                  const active = r.id === selectedRoomId;
+                  return (
+                    <g key={r.id} onClick={() => setSelectedRoomId(r.id)} className="cursor-pointer">
+                      <rect
+                        x={r.x}
+                        y={r.y}
+                        width={r.width}
+                        height={r.height}
+                        rx={2}
+                        fill={active ? '#DCE8F8' : '#FFFFFF'}
+                        stroke="#1F3864"
+                        strokeWidth={active ? 3 : 2}
+                      />
+                      <line x1={r.x + 12} y1={r.y + r.height} x2={r.x + 28} y2={r.y + r.height} stroke="#FFFFFF" strokeWidth="3.5" />
+                      <path
+                        d={`M ${r.x + 12} ${r.y + r.height} A 16 16 0 0 0 ${r.x + 28} ${r.y + r.height - 16}`}
+                        fill="none"
+                        stroke="#2E5597"
+                        strokeWidth="1"
+                        strokeDasharray="2 2"
+                      />
+                      <text x={r.x + r.width / 2} y={r.y + r.height / 2 - 4} textAnchor="middle" fontSize="11" fontWeight="bold" fill="#1F3864">
+                        {r.code}
+                      </text>
+                      <text x={r.x + r.width / 2} y={r.y + r.height / 2 + 12} textAnchor="middle" fontSize="9" fill="#334155">
+                        {(roomLabels[r.id] ?? r.name).slice(0, 20)}
+                      </text>
+                    </g>
+                  );
+                })}
+              </>
+            )}
           </svg>
         </div>
 
