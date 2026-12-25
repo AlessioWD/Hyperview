@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   Eye,
   EyeOff,
+  GripVertical,
   Layers,
   Lock,
   MousePointer2,
@@ -25,6 +26,7 @@ import { DesktopShell } from '../../components/ui/DesktopShell';
 import { useHyperview } from '../../context/HyperviewContext';
 import { Room } from '../../types/hyperview';
 import { NoFloorPlanModal } from '../../components/floorplan/NoFloorPlanModal';
+import { detectRoomsWithOcr } from '../../lib/ocrRoomDetector';
 
 // ADG-01: Gedung, Lantai & Denah
 export const AdgBuildingsPage: React.FC = () => {
@@ -301,6 +303,10 @@ export const AdgEditorPage: React.FC = () => {
 
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState('');
+  const [ocrLoading, setOcrLoading] = useState(false);
+  const [ocrStatus, setOcrStatus] = useState('');
+  const [dragLayerId, setDragLayerId] = useState<string | null>(null);
+  const [dragOverLayerId, setDragOverLayerId] = useState<string | null>(null);
 
   const [drawStart, setDrawStart] = useState<{ x: number; y: number } | null>(null);
   const [drawCurr, setDrawCurr] = useState<{ x: number; y: number } | null>(null);
@@ -466,6 +472,51 @@ export const AdgEditorPage: React.FC = () => {
     }
   };
 
+  const handleAutoDetectOcr = async () => {
+    if (!blueprintUrl) {
+      showToast('Unggah gambar denah terlebih dahulu di ADG-02.');
+      return;
+    }
+    setOcrLoading(true);
+    setOcrStatus('Memulai deteksi OCR...');
+    try {
+      const detected = await detectRoomsWithOcr(blueprintUrl, floor.id, (_pct, status) => {
+        setOcrStatus(status);
+      });
+      if (detected.length > 0) {
+        commitRooms([...rooms, ...detected]);
+        setSelectedRoomId(detected[0].id);
+        showToast(`✓ ${detected.length} ruangan berhasil terdeteksi via OCR (Zero Cost).`);
+      } else {
+        showToast('Tidak ada teks ruangan terbaca. Gunakan Gambar Ruangan (R).');
+      }
+    } catch {
+      showToast('Deteksi OCR gagal. Gunakan Gambar Ruangan (R) secara manual.');
+    } finally {
+      setOcrLoading(false);
+      setOcrStatus('');
+    }
+  };
+
+  const handleLayerDrop = (targetId: string) => {
+    if (!dragLayerId || dragLayerId === targetId) {
+      setDragLayerId(null);
+      setDragOverLayerId(null);
+      return;
+    }
+    // displayedLayers is reversed (top layer first), so map indices back onto rooms array
+    const rev = [...rooms].reverse();
+    const fromIdx = rev.findIndex((r) => r.id === dragLayerId);
+    const toIdx = rev.findIndex((r) => r.id === targetId);
+    if (fromIdx !== -1 && toIdx !== -1) {
+      const [moved] = rev.splice(fromIdx, 1);
+      rev.splice(toIdx, 0, moved);
+      commitRooms(rev.reverse());
+    }
+    setDragLayerId(null);
+    setDragOverLayerId(null);
+  };
+
   const moveLayer = (roomId: string, dir: 'front' | 'back' | 'forward' | 'backward') => {
     const idx = rooms.findIndex((r) => r.id === roomId);
     if (idx === -1) return;
@@ -552,6 +603,14 @@ export const AdgEditorPage: React.FC = () => {
                 }`}
               >
                 <Square className="w-3.5 h-3.5" /> Gambar Ruangan (R)
+              </button>
+              <button
+                type="button"
+                onClick={handleAutoDetectOcr}
+                disabled={ocrLoading}
+                className="px-2.5 py-1.5 rounded-lg bg-[#EAF4EE] border border-[#226646]/40 hover:bg-[#d5ebd9] text-[#226646] disabled:opacity-60 text-xs font-bold flex items-center gap-1"
+              >
+                <Sparkles className="w-3.5 h-3.5" /> {ocrLoading ? ocrStatus || 'Memindai...' : 'Deteksi Otomatis'}
               </button>
               <button
                 type="button"
@@ -874,19 +933,32 @@ export const AdgEditorPage: React.FC = () => {
                   displayedLayers.map((r) => (
                     <div
                       key={r.id}
+                      draggable
+                      onDragStart={() => setDragLayerId(r.id)}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        setDragOverLayerId(r.id);
+                      }}
+                      onDragLeave={() => setDragOverLayerId(null)}
+                      onDrop={() => handleLayerDrop(r.id)}
                       onClick={() => setSelectedRoomId(r.id)}
-                      className={`p-2 rounded-lg border flex items-center justify-between gap-2 cursor-pointer ${
+                      className={`p-2 rounded-lg border flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                        dragOverLayerId === r.id ? 'border-t-2 border-t-[#1D4ED8]' : ''
+                      } ${
                         r.id === selectedRoomId
                           ? 'bg-[#E8EFF8] border-[#1F3864]'
                           : 'bg-[#F8FAFC] border-slate-200 hover:bg-slate-100'
                       }`}
                     >
-                      <div className="min-w-0">
-                        <div className="font-bold text-[#1F3864] truncate">
-                          {r.code} — {r.name}
-                        </div>
-                        <div className="text-[10px] text-slate-500 font-mono">
-                          {Math.round(r.width)}×{Math.round(r.height)}
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <GripVertical className="w-3.5 h-3.5 text-slate-400 cursor-grab shrink-0" />
+                        <div className="min-w-0">
+                          <div className="font-bold text-[#1F3864] truncate">
+                            {r.code} — {r.name}
+                          </div>
+                          <div className="text-[10px] text-slate-500 font-mono">
+                            {Math.round(r.width)}×{Math.round(r.height)}
+                          </div>
                         </div>
                       </div>
                       <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
