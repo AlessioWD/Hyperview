@@ -1,11 +1,29 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { Building2, CheckCircle2, MousePointer2, PlusSquare, Redo2, RotateCcw, Save, Sparkles, Trash2, Undo2, Upload } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowUp,
+  Building2,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  Layers,
+  Lock,
+  MousePointer2,
+  Redo2,
+  RotateCcw,
+  Save,
+  Settings2,
+  Sparkles,
+  Square,
+  Trash2,
+  Undo2,
+  Unlock,
+  Upload,
+} from 'lucide-react';
 import { DesktopShell } from '../../components/ui/DesktopShell';
 import { useHyperview } from '../../context/HyperviewContext';
 import { Room } from '../../types/hyperview';
-import { vectorizeFloorplanToBlueprint } from '../../lib/floorplanVectorizer';
-import { detectRoomsFromImage } from '../../lib/roomDetector';
 import { NoFloorPlanModal } from '../../components/floorplan/NoFloorPlanModal';
 
 // ADG-01: Gedung, Lantai & Denah
@@ -33,7 +51,7 @@ export const AdgBuildingsPage: React.FC = () => {
             to="/dashboard/building/upload-ai"
             className="px-4 py-2 bg-[#1F3864] text-white rounded-lg text-sm font-semibold hover:bg-[#2E5597]"
           >
-            + Unggah Denah AI
+            + Unggah Denah Baru
           </Link>
         </div>
       }
@@ -87,20 +105,17 @@ export const AdgBuildingsPage: React.FC = () => {
   );
 };
 
-// ADG-02: Unggah Denah & Analisis AI (Drag & Drop + Crop Ratio Preset + AI Vision Vectorizer)
+// ADG-02: Unggah Denah & Siapkan Blueprint (Tanpa Auto-Detect Pixel Acak)
 export const AdgUploadAiPage: React.FC = () => {
   const navigate = useNavigate();
   const { updateFloorRooms } = useHyperview();
   const [fileName, setFileName] = useState<string>('');
   const [fileSizeText, setFileSizeText] = useState<string>('');
-  const [rawImageUrl, setRawImageUrl] = useState<string>('');
   const [previewUrl, setPreviewUrl] = useState<string>('');
-  const [aspectRatio, setAspectRatio] = useState<'1:1' | '4:3' | '16:9' | 'free'>('4:3');
+  const [aspectRatio, setAspectRatio] = useState<'free' | '1:1' | '4:3' | '16:9'>('free');
   const [isDragging, setIsDragging] = useState(false);
   const [fileError, setFileError] = useState<string>('');
-  const [progress, setProgress] = useState(0);
-  const [running, setRunning] = useState(false);
-  const [detectedCount, setDetectedCount] = useState(0);
+  const [ready, setReady] = useState(false);
 
   const processSelectedFile = (file: File) => {
     setFileError('');
@@ -117,20 +132,14 @@ export const AdgUploadAiPage: React.FC = () => {
     setFileSizeText(`${(file.size / 1024).toFixed(1)} KB`);
     if (file.type.startsWith('image/')) {
       const reader = new FileReader();
-      reader.onload = async () => {
+      reader.onload = () => {
         if (typeof reader.result === 'string') {
-          setRawImageUrl(reader.result);
+          setPreviewUrl(reader.result);
           try {
-            const blueprintUrl = await vectorizeFloorplanToBlueprint(reader.result);
-            setPreviewUrl(blueprintUrl);
-            localStorage.setItem('hyperview_floorplan_image_f-a1', blueprintUrl);
+            localStorage.setItem('hyperview_floorplan_image_f-a1', reader.result);
+            localStorage.setItem('hyperview_floorplan_raw_f-a1', reader.result);
           } catch {
-            setPreviewUrl(reader.result);
-            try {
-              localStorage.setItem('hyperview_floorplan_image_f-a1', reader.result);
-            } catch {
-              setFileError('Gambar terlalu besar untuk disimpan di cache browser.');
-            }
+            setFileError('Gambar terlalu besar untuk disimpan di cache browser.');
           }
         }
       };
@@ -138,51 +147,15 @@ export const AdgUploadAiPage: React.FC = () => {
     }
   };
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) processSelectedFile(file);
-  };
-
-  const clearFile = () => {
-    setFileName('');
-    setFileSizeText('');
-    setRawImageUrl('');
-    setPreviewUrl('');
-    setProgress(0);
-    setFileError('');
-  };
-
-  const applyAspectCrop = async (ratio: '1:1' | '4:3' | '16:9' | 'free') => {
-    setAspectRatio(ratio);
-    if (!rawImageUrl) return;
-    try {
-      const blueprintUrl = await vectorizeFloorplanToBlueprint(rawImageUrl);
-      setPreviewUrl(blueprintUrl);
-      localStorage.setItem('hyperview_floorplan_image_f-a1', blueprintUrl);
-    } catch {}
-  };
-
-  const startAnalyze = async () => {
+  const handleOpenEditor = async () => {
     if (!fileName) {
       setFileError('Silakan unggah file denah JPG/PNG/PDF terlebih dahulu.');
       return;
     }
-    setRunning(true);
-    setProgress(25);
-    const sourceUrl = rawImageUrl || previewUrl;
-    if (sourceUrl) {
-      try {
-        localStorage.setItem('hyperview_floorplan_raw_f-a1', sourceUrl);
-      } catch {}
-      const detected = await detectRoomsFromImage(sourceUrl, 'f-a1', 140);
-      setProgress(75);
-      setDetectedCount(detected.length);
-      if (detected.length > 0) {
-        await updateFloorRooms('f-a1', detected).catch(() => {});
-      }
-    }
-    setProgress(100);
-    setRunning(false);
+    // Start cleanly with 0 random auto-detected rooms so user can trace precisely
+    await updateFloorRooms('f-a1', []).catch(() => {});
+    setReady(true);
+    navigate('/dashboard/building/editor/f-a1');
   };
 
   const aspectClass =
@@ -197,8 +170,8 @@ export const AdgUploadAiPage: React.FC = () => {
   return (
     <DesktopShell
       section="building"
-      title="Unggah Denah & Analisis AI"
-      subtitle="Drag & Drop JPG/PNG/PDF, pilih rasio crop, lalu jalankan simulasi AI Vision (ADG-02)"
+      title="Unggah Denah & Siapkan Kanvas"
+      subtitle="Unggah gambar denah asli (AutoCAD/PDF/Scan) untuk di-tracing presisi di Editor Denah (ADG-02)"
     >
       <div className="max-w-2xl bg-white rounded-xl border border-slate-200 p-6 space-y-5">
         <div
@@ -227,7 +200,10 @@ export const AdgUploadAiPage: React.FC = () => {
           <input
             type="file"
             accept=".jpg,.jpeg,.png,.pdf"
-            onChange={handleFileChange}
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) processSelectedFile(file);
+            }}
             className="text-xs mx-auto"
           />
           {fileError && <div className="text-xs text-[#C04842] font-semibold">{fileError}</div>}
@@ -236,7 +212,12 @@ export const AdgUploadAiPage: React.FC = () => {
               <span>{fileName} ({fileSizeText})</span>
               <button
                 type="button"
-                onClick={clearFile}
+                onClick={() => {
+                  setFileName('');
+                  setFileSizeText('');
+                  setPreviewUrl('');
+                  setFileError('');
+                }}
                 className="text-[#C04842] hover:underline font-bold"
               >
                 Hapus
@@ -246,12 +227,12 @@ export const AdgUploadAiPage: React.FC = () => {
           {previewUrl && (
             <div className="space-y-3 pt-2">
               <div className="flex items-center justify-center gap-1.5 text-[11px]">
-                <span className="font-semibold text-slate-600">Rasio Crop:</span>
-                {(['1:1', '4:3', '16:9', 'free'] as const).map((r) => (
+                <span className="font-semibold text-slate-600">Tampilan Rasio:</span>
+                {(['free', '1:1', '4:3', '16:9'] as const).map((r) => (
                   <button
                     key={r}
                     type="button"
-                    onClick={() => applyAspectCrop(r)}
+                    onClick={() => setAspectRatio(r)}
                     className={`px-2.5 py-1 rounded-lg border font-bold ${
                       aspectRatio === r
                         ? 'bg-[#1F3864] text-white border-[#1F3864]'
@@ -265,7 +246,7 @@ export const AdgUploadAiPage: React.FC = () => {
               <div className={`max-h-64 mx-auto overflow-hidden rounded-xl border border-slate-300 bg-white ${aspectClass}`}>
                 <img
                   src={previewUrl}
-                  alt="Pratinjau denah blueprint"
+                  alt="Pratinjau denah"
                   className="w-full h-full object-contain"
                 />
               </div>
@@ -274,39 +255,16 @@ export const AdgUploadAiPage: React.FC = () => {
         </div>
 
         <button
-          onClick={startAnalyze}
-          disabled={running}
-          className="w-full py-3 bg-[#1F3864] hover:bg-[#2E5597] disabled:bg-slate-400 text-white font-bold rounded-xl text-sm flex items-center justify-center gap-2"
+          onClick={handleOpenEditor}
+          className="w-full py-3 bg-[#1F3864] hover:bg-[#2E5597] text-white font-bold rounded-xl text-sm flex items-center justify-center gap-2"
         >
           <Sparkles className="w-4 h-4" />
-          {running ? 'Menganalisis Poligon Ruangan...' : 'Jalankan Simulasi AI Vision'}
+          Buka Editor CAD Tracing (ADG-03) →
         </button>
 
-        {progress > 0 && (
-          <div className="space-y-2">
-            <div className="flex justify-between text-xs font-semibold">
-              <span>Progres Deteksi AI Vision</span>
-              <span>{progress}%</span>
-            </div>
-            <div className="w-full h-3 bg-slate-200 rounded-full overflow-hidden">
-              <div
-                className="h-full bg-[#2E5597] transition-all duration-300"
-                style={{ width: `${progress}%` }}
-              />
-            </div>
-            {progress === 100 && (
-              <div className="p-4 rounded-xl bg-[#EAF4EE] border border-[#226646]/30 text-xs text-[#226646] flex items-center justify-between">
-                <span className="flex items-center gap-2 font-semibold">
-                  <CheckCircle2 className="w-4 h-4" /> {detectedCount} poligon ruangan berhasil terdeteksi dari gambar denah!
-                </span>
-                <button
-                  onClick={() => navigate('/dashboard/building/editor/f-a1')}
-                  className="px-3 py-1.5 bg-[#226646] text-white rounded-lg font-bold"
-                >
-                  Buka Editor Denah →
-                </button>
-              </div>
-            )}
+        {ready && (
+          <div className="p-3 rounded-xl bg-[#EAF4EE] text-xs text-[#226646] font-semibold flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4" /> Denah siap di-tracing!
           </div>
         )}
       </div>
@@ -314,22 +272,38 @@ export const AdgUploadAiPage: React.FC = () => {
   );
 };
 
+// ADG-03: Interactive CAD Tracing Mode (Draw Rectangle, Select/Drag/Resize, Properti + Layers ala Canva)
 const GRID = 16;
-const snap = (v: number) => Math.round(v / GRID) * GRID;
 
-// ADG-03: Interactive 2D CAD Floorplan Editor (Drag, Resize, Snap-to-Grid 16px, Undo/Redo, Save Supabase)
+function roomsOverlap(a: Room, b: Room) {
+  return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
+}
+
 export const AdgEditorPage: React.FC = () => {
   const { id } = useParams();
   const { buildings, updateFloorRooms } = useHyperview();
   const floor = buildings.flatMap((b) => b.floors).find((f) => f.id === id) ?? buildings[0].floors[0];
   const svgRef = useRef<SVGSVGElement | null>(null);
+  const nameInputRef = useRef<HTMLInputElement | null>(null);
 
   const [rooms, setRooms] = useState<Room[]>(floor.rooms);
   const [history, setHistory] = useState<Room[][]>([floor.rooms]);
   const [histIdx, setHistIdx] = useState(0);
   const [selectedRoomId, setSelectedRoomId] = useState<string>(floor.rooms[0]?.id ?? '');
+
+  const [tool, setTool] = useState<'select' | 'draw'>('select');
+  const [snapEnabled, setSnapEnabled] = useState(false);
+  const [bgOpacity, setBgOpacity] = useState(0.85);
+  const [rightTab, setRightTab] = useState<'props' | 'layers'>('props');
+  const [layerFilter, setLayerFilter] = useState<'all' | 'overlap'>('all');
+  const [hiddenIds, setHiddenIds] = useState<Record<string, boolean>>({});
+  const [lockedIds, setLockedIds] = useState<Record<string, boolean>>({});
+
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState('');
+
+  const [drawStart, setDrawStart] = useState<{ x: number; y: number } | null>(null);
+  const [drawCurr, setDrawCurr] = useState<{ x: number; y: number } | null>(null);
 
   const [dragState, setDragState] = useState<{
     type: 'move' | 'resize';
@@ -344,6 +318,8 @@ export const AdgEditorPage: React.FC = () => {
       ? localStorage.getItem(`hyperview_floorplan_image_${floor.id}`) ||
         localStorage.getItem('hyperview_floorplan_image_f-a1')
       : null;
+
+  const snapVal = (v: number) => (snapEnabled ? Math.round(v / GRID) * GRID : Math.round(v));
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -371,64 +347,107 @@ export const AdgEditorPage: React.FC = () => {
     setRooms(history[nextIdx]);
   };
 
+  // Keyboard shortcuts: V (Select), R (Draw), Ctrl+Z/Y, Delete
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.key === 'v' || e.key === 'V') setTool('select');
+      if (e.key === 'r' || e.key === 'R') setTool('draw');
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        undo();
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        redo();
+      }
+      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedRoomId && !lockedIds[selectedRoomId]) {
+        e.preventDefault();
+        const next = rooms.filter((r) => r.id !== selectedRoomId);
+        commitRooms(next);
+        setSelectedRoomId(next[0]?.id ?? '');
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [selectedRoomId, rooms, histIdx, history, lockedIds]);
+
   const getSvgCoords = (clientX: number, clientY: number) => {
     const svg = svgRef.current;
     if (!svg) return { x: 0, y: 0 };
     const rect = svg.getBoundingClientRect();
     return {
-      x: ((clientX - rect.left) / rect.width) * 370,
-      y: ((clientY - rect.top) / rect.height) * 270,
+      x: Math.max(0, Math.min(370, ((clientX - rect.left) / rect.width) * 370)),
+      y: Math.max(0, Math.min(270, ((clientY - rect.top) / rect.height) * 270)),
     };
   };
 
-  const handleAddRoom = () => {
-    const idx = rooms.length + 1;
-    const newRoom: Room = {
-      id: `r-${Date.now()}`,
-      floorId: floor.id,
-      code: `R-${100 + idx}`,
-      name: `Ruang Baru ${idx}`,
-      x: 32,
-      y: 32,
-      width: 96,
-      height: 64,
-    };
-    commitRooms([...rooms, newRoom]);
-    setSelectedRoomId(newRoom.id);
-  };
-
-  const handleDeleteRoom = () => {
-    if (!selectedRoomId) return;
-    const next = rooms.filter((r) => r.id !== selectedRoomId);
-    commitRooms(next);
-    setSelectedRoomId(next[0]?.id ?? '');
+  const handleCanvasPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (tool !== 'draw') return;
+    const pt = getSvgCoords(e.clientX, e.clientY);
+    const sx = snapVal(pt.x);
+    const sy = snapVal(pt.y);
+    setDrawStart({ x: sx, y: sy });
+    setDrawCurr({ x: sx, y: sy });
   };
 
   const handlePointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
+    const pt = getSvgCoords(e.clientX, e.clientY);
+    if (tool === 'draw' && drawStart) {
+      setDrawCurr({ x: snapVal(pt.x), y: snapVal(pt.y) });
+      return;
+    }
     if (!dragState) return;
-    const { x, y } = getSvgCoords(e.clientX, e.clientY);
-    const dx = x - dragState.startX;
-    const dy = y - dragState.startY;
+    const dx = pt.x - dragState.startX;
+    const dy = pt.y - dragState.startY;
     setRooms((prev) =>
       prev.map((r) => {
         if (r.id !== dragState.roomId) return r;
         if (dragState.type === 'move') {
           return {
             ...r,
-            x: Math.max(0, Math.min(370 - r.width, snap(dragState.orig.x + dx))),
-            y: Math.max(0, Math.min(270 - r.height, snap(dragState.orig.y + dy))),
+            x: Math.max(0, Math.min(370 - r.width, snapVal(dragState.orig.x + dx))),
+            y: Math.max(0, Math.min(270 - r.height, snapVal(dragState.orig.y + dy))),
           };
         }
         return {
           ...r,
-          width: Math.max(32, Math.min(370 - r.x, snap(dragState.orig.width + dx))),
-          height: Math.max(32, Math.min(270 - r.y, snap(dragState.orig.height + dy))),
+          width: Math.max(16, Math.min(370 - r.x, snapVal(dragState.orig.width + dx))),
+          height: Math.max(16, Math.min(270 - r.y, snapVal(dragState.orig.height + dy))),
         };
       })
     );
   };
 
   const handlePointerUp = () => {
+    if (tool === 'draw' && drawStart && drawCurr) {
+      const x = Math.min(drawStart.x, drawCurr.x);
+      const y = Math.min(drawStart.y, drawCurr.y);
+      const width = Math.abs(drawCurr.x - drawStart.x);
+      const height = Math.abs(drawCurr.y - drawStart.y);
+      setDrawStart(null);
+      setDrawCurr(null);
+      if (width >= 16 && height >= 16) {
+        const idx = rooms.length + 1;
+        const newRoom: Room = {
+          id: `r-${Date.now()}`,
+          floorId: floor.id,
+          code: `R-${100 + idx}`,
+          name: `Ruangan ${idx}`,
+          x,
+          y,
+          width,
+          height,
+        };
+        commitRooms([...rooms, newRoom]);
+        setSelectedRoomId(newRoom.id);
+        setRightTab('props');
+        setTool('select');
+        setTimeout(() => nameInputRef.current?.focus(), 50);
+      }
+      return;
+    }
     if (dragState) {
       commitRooms(rooms);
       setDragState(null);
@@ -447,6 +466,33 @@ export const AdgEditorPage: React.FC = () => {
     }
   };
 
+  const moveLayer = (roomId: string, dir: 'front' | 'back' | 'forward' | 'backward') => {
+    const idx = rooms.findIndex((r) => r.id === roomId);
+    if (idx === -1) return;
+    const next = [...rooms];
+    const [item] = next.splice(idx, 1);
+    if (dir === 'front') next.push(item);
+    else if (dir === 'back') next.unshift(item);
+    else if (dir === 'forward') next.splice(Math.min(next.length, idx + 1), 0, item);
+    else next.splice(Math.max(0, idx - 1), 0, item);
+    commitRooms(next);
+  };
+
+  const overlappingIds = new Set<string>();
+  for (let i = 0; i < rooms.length; i++) {
+    for (let j = i + 1; j < rooms.length; j++) {
+      if (roomsOverlap(rooms[i], rooms[j])) {
+        overlappingIds.add(rooms[i].id);
+        overlappingIds.add(rooms[j].id);
+      }
+    }
+  }
+
+  const displayedLayers =
+    layerFilter === 'overlap'
+      ? rooms.filter((r) => overlappingIds.has(r.id)).slice().reverse()
+      : rooms.slice().reverse();
+
   const selectedRoom = rooms.find((r) => r.id === selectedRoomId) ?? null;
 
   const updateSelectedProp = (patch: Partial<Room>) => {
@@ -457,8 +503,8 @@ export const AdgEditorPage: React.FC = () => {
   return (
     <DesktopShell
       section="building"
-      title={`Editor Denah 2D Hasil AI — ${floor.name}`}
-      subtitle="Kanvas vektor 2D CAD interaktif: drag, resize, snap-to-grid 16px (ADG-03)"
+      title={`Editor Denah CAD Tracing — ${floor.name}`}
+      subtitle="Gambar kotak ruangan presisi langsung di atas gambar denah (Shortcut: V Select, R Gambar, Del Hapus)"
       actions={
         <div className="flex items-center gap-2">
           <button
@@ -485,69 +531,96 @@ export const AdgEditorPage: React.FC = () => {
       {!blueprintUrl && rooms.length === 0 && <NoFloorPlanModal />}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="lg:col-span-2 bg-white rounded-xl border border-slate-200 p-5 space-y-3">
-          {/* CAD Toolbar */}
+        <div className="lg:col-span-2 bg-white rounded-xl border border-slate-200 p-4 space-y-3">
+          {/* Toolbar */}
           <div className="flex flex-wrap items-center justify-between gap-2 bg-[#F8FAFC] border border-slate-200 rounded-xl p-2">
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
-                className="px-2.5 py-1.5 rounded-lg bg-[#1F3864] text-white text-xs font-semibold flex items-center gap-1"
+                onClick={() => setTool('select')}
+                className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 ${
+                  tool === 'select' ? 'bg-[#1F3864] text-white' : 'bg-white border border-slate-300 text-[#1F3864]'
+                }`}
               >
-                <MousePointer2 className="w-3.5 h-3.5" /> Select
+                <MousePointer2 className="w-3.5 h-3.5" /> Select (V)
               </button>
               <button
                 type="button"
-                onClick={handleAddRoom}
-                className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-[#E8EFF8] text-[#1F3864] text-xs font-semibold flex items-center gap-1"
+                onClick={() => setTool('draw')}
+                className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 ${
+                  tool === 'draw' ? 'bg-[#2563EB] text-white' : 'bg-white border border-slate-300 text-[#1F3864]'
+                }`}
               >
-                <PlusSquare className="w-3.5 h-3.5" /> Tambah Ruangan
+                <Square className="w-3.5 h-3.5" /> Gambar Ruangan (R)
               </button>
               <button
                 type="button"
-                onClick={handleDeleteRoom}
-                disabled={!selectedRoom}
+                onClick={() => {
+                  if (!selectedRoom || lockedIds[selectedRoom.id]) return;
+                  const next = rooms.filter((r) => r.id !== selectedRoom.id);
+                  commitRooms(next);
+                  setSelectedRoomId(next[0]?.id ?? '');
+                }}
+                disabled={!selectedRoom || Boolean(lockedIds[selectedRoom.id])}
                 className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-[#FDF1F0] text-[#C04842] disabled:opacity-40 text-xs font-semibold flex items-center gap-1"
               >
                 <Trash2 className="w-3.5 h-3.5" /> Hapus
               </button>
             </div>
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-2 text-[11px]">
+              <label className="flex items-center gap-1 cursor-pointer font-semibold text-slate-600">
+                <input
+                  type="checkbox"
+                  checked={snapEnabled}
+                  onChange={(e) => setSnapEnabled(e.target.checked)}
+                  className="accent-[#1F3864]"
+                />
+                Snap 16px
+              </label>
+              <div className="flex items-center gap-1 text-slate-600">
+                <span>Opasitas:</span>
+                <input
+                  type="range"
+                  min={0.1}
+                  max={1}
+                  step={0.05}
+                  value={bgOpacity}
+                  onChange={(e) => setBgOpacity(Number(e.target.value))}
+                  className="w-16 accent-[#1F3864]"
+                />
+              </div>
               <button
                 type="button"
                 onClick={undo}
                 disabled={histIdx <= 0}
-                className="p-1.5 rounded-lg bg-white border border-slate-300 disabled:opacity-40 hover:bg-slate-100"
-                title="Undo"
+                className="p-1.5 rounded-lg bg-white border border-slate-300 disabled:opacity-40"
+                title="Undo (Ctrl+Z)"
               >
-                <Undo2 className="w-4 h-4 text-[#1F3864]" />
+                <Undo2 className="w-3.5 h-3.5 text-[#1F3864]" />
               </button>
               <button
                 type="button"
                 onClick={redo}
                 disabled={histIdx >= history.length - 1}
-                className="p-1.5 rounded-lg bg-white border border-slate-300 disabled:opacity-40 hover:bg-slate-100"
-                title="Redo"
+                className="p-1.5 rounded-lg bg-white border border-slate-300 disabled:opacity-40"
+                title="Redo (Ctrl+Y)"
               >
-                <Redo2 className="w-4 h-4 text-[#1F3864]" />
+                <Redo2 className="w-3.5 h-3.5 text-[#1F3864]" />
               </button>
-              <span className="text-[11px] text-slate-500 pl-2">Grid: 16px</span>
             </div>
           </div>
 
           <svg
             ref={svgRef}
             viewBox="0 0 370 270"
+            onPointerDown={handleCanvasPointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
             onPointerLeave={handlePointerUp}
-            className="w-full h-auto bg-[#F8FAFC] border-2 border-[#1F3864] rounded-xl select-none"
+            className={`w-full h-auto bg-white border-2 border-[#1F3864] rounded-xl select-none ${
+              tool === 'draw' ? 'cursor-crosshair' : 'cursor-default'
+            }`}
           >
-            <defs>
-              <pattern id="cadGrid" width="16" height="16" patternUnits="userSpaceOnUse">
-                <path d="M 16 0 L 0 0 0 16" fill="none" stroke="#E2E8F0" strokeWidth="0.6" />
-              </pattern>
-            </defs>
-            <rect width="370" height="270" fill="url(#cadGrid)" />
             {blueprintUrl && (
               <image
                 href={blueprintUrl}
@@ -556,12 +629,14 @@ export const AdgEditorPage: React.FC = () => {
                 width="370"
                 height="270"
                 preserveAspectRatio="xMidYMid meet"
-                opacity="0.45"
+                opacity={bgOpacity}
               />
             )}
-            <rect x="4" y="4" width="362" height="262" fill="none" stroke="#1F3864" strokeWidth="3" />
+
             {rooms.map((r) => {
+              if (hiddenIds[r.id]) return null;
               const active = r.id === selectedRoomId;
+              const locked = Boolean(lockedIds[r.id]);
               return (
                 <g key={r.id}>
                   <rect
@@ -570,61 +645,65 @@ export const AdgEditorPage: React.FC = () => {
                     width={r.width}
                     height={r.height}
                     rx={2}
-                    fill={active ? 'rgba(220,232,248,0.85)' : 'rgba(255,255,255,0.75)'}
-                    stroke="#1F3864"
-                    strokeWidth={active ? 2.5 : 1.5}
-                    className="cursor-move"
+                    fill={active ? 'rgba(37, 99, 235, 0.24)' : 'rgba(37, 99, 235, 0.14)'}
+                    stroke={active ? '#1D4ED8' : '#2563EB'}
+                    strokeWidth={active ? 2 : 1.2}
+                    className={tool === 'select' && !locked ? 'cursor-move' : 'cursor-default'}
                     onPointerDown={(e) => {
+                      if (tool !== 'select') return;
                       e.stopPropagation();
                       setSelectedRoomId(r.id);
-                      const pt = getSvgCoords(e.clientX, e.clientY);
-                      setDragState({ type: 'move', roomId: r.id, startX: pt.x, startY: pt.y, orig: { ...r } });
+                      if (!locked) {
+                        const pt = getSvgCoords(e.clientX, e.clientY);
+                        setDragState({ type: 'move', roomId: r.id, startX: pt.x, startY: pt.y, orig: { ...r } });
+                      }
                     }}
                   />
                   <text
                     x={r.x + r.width / 2}
-                    y={r.y + r.height / 2 - 4}
+                    y={r.y + r.height / 2 - 2}
                     textAnchor="middle"
-                    fontSize="10"
+                    fontSize={Math.max(6, Math.min(10, r.width / 7))}
                     fontWeight="bold"
-                    fill="#1F3864"
+                    fill="#1E3A8A"
                     className="pointer-events-none"
                   >
                     {r.code}
                   </text>
-                  <text
-                    x={r.x + r.width / 2}
-                    y={r.y + r.height / 2 + 10}
-                    textAnchor="middle"
-                    fontSize="8.5"
-                    fill="#334155"
-                    className="pointer-events-none"
-                  >
-                    {r.name.slice(0, 18)}
-                  </text>
-                  {active && (
+                  {r.height >= 28 && (
+                    <text
+                      x={r.x + r.width / 2}
+                      y={r.y + r.height / 2 + 8}
+                      textAnchor="middle"
+                      fontSize={Math.max(5.5, Math.min(8, r.width / 9))}
+                      fill="#1E40AF"
+                      className="pointer-events-none"
+                    >
+                      {r.name.slice(0, 14)}
+                    </text>
+                  )}
+                  {active && !locked && (
                     <>
                       <text
                         x={r.x + r.width / 2}
-                        y={r.y - 4}
+                        y={Math.max(8, r.y - 3)}
                         textAnchor="middle"
-                        fontSize="7"
-                        fill="#2E5597"
+                        fontSize="6.5"
+                        fill="#1D4ED8"
                         fontWeight="bold"
                         className="pointer-events-none"
                       >
-                        {r.width} × {r.height}
+                        {Math.round(r.width)} × {Math.round(r.height)}
                       </text>
-                      {/* Corner resize handle */}
                       <rect
-                        x={r.x + r.width - 7}
-                        y={r.y + r.height - 7}
-                        width={10}
-                        height={10}
-                        rx={2}
-                        fill="#1F3864"
+                        x={r.x + r.width - 6}
+                        y={r.y + r.height - 6}
+                        width={8}
+                        height={8}
+                        rx={1.5}
+                        fill="#1D4ED8"
                         stroke="#FFFFFF"
-                        strokeWidth={1.5}
+                        strokeWidth={1.2}
                         className="cursor-nwse-resize"
                         onPointerDown={(e) => {
                           e.stopPropagation();
@@ -637,70 +716,211 @@ export const AdgEditorPage: React.FC = () => {
                 </g>
               );
             })}
+
+            {/* Live drawing preview */}
+            {tool === 'draw' && drawStart && drawCurr && (
+              <g className="pointer-events-none">
+                <rect
+                  x={Math.min(drawStart.x, drawCurr.x)}
+                  y={Math.min(drawStart.y, drawCurr.y)}
+                  width={Math.abs(drawCurr.x - drawStart.x)}
+                  height={Math.abs(drawCurr.y - drawStart.y)}
+                  fill="rgba(37, 99, 235, 0.22)"
+                  stroke="#1D4ED8"
+                  strokeWidth={1.5}
+                  strokeDasharray="4 2"
+                />
+                <text
+                  x={Math.min(drawStart.x, drawCurr.x) + Math.abs(drawCurr.x - drawStart.x) / 2}
+                  y={Math.max(8, Math.min(drawStart.y, drawCurr.y) - 3)}
+                  textAnchor="middle"
+                  fontSize="7"
+                  fontWeight="bold"
+                  fill="#1D4ED8"
+                >
+                  {Math.round(Math.abs(drawCurr.x - drawStart.x))} × {Math.round(Math.abs(drawCurr.y - drawStart.y))}
+                </text>
+              </g>
+            )}
           </svg>
         </div>
 
-        <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
-          <div className="font-bold text-sm text-[#1F3864]">Properti Ruangan Terpilih</div>
-          {selectedRoom ? (
+        {/* Right Panel: Properti & Layers Tabs (Canva-style) */}
+        <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-4">
+          <div className="grid grid-cols-2 gap-1 bg-slate-100 p-1 rounded-lg text-xs font-bold">
+            <button
+              onClick={() => setRightTab('props')}
+              className={`py-1.5 rounded-md flex items-center justify-center gap-1 ${
+                rightTab === 'props' ? 'bg-white text-[#1F3864] shadow-sm' : 'text-slate-500'
+              }`}
+            >
+              <Settings2 className="w-3.5 h-3.5" /> Properti
+            </button>
+            <button
+              onClick={() => setRightTab('layers')}
+              className={`py-1.5 rounded-md flex items-center justify-center gap-1 ${
+                rightTab === 'layers' ? 'bg-white text-[#1F3864] shadow-sm' : 'text-slate-500'
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5" /> Layers ({rooms.length})
+            </button>
+          </div>
+
+          {rightTab === 'props' ? (
+            selectedRoom ? (
+              <div className="space-y-3 text-xs">
+                <div>
+                  <label className="block font-semibold mb-1">Label Nama Ruangan</label>
+                  <input
+                    ref={nameInputRef}
+                    value={selectedRoom.name}
+                    onChange={(e) => updateSelectedProp({ name: e.target.value })}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Kode Unik Ruangan</label>
+                  <input
+                    value={selectedRoom.code}
+                    onChange={(e) => updateSelectedProp({ code: e.target.value.toUpperCase() })}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm font-mono"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block font-semibold mb-1">X</label>
+                    <input
+                      type="number"
+                      value={Math.round(selectedRoom.x)}
+                      onChange={(e) => updateSelectedProp({ x: Number(e.target.value) })}
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">Y</label>
+                    <input
+                      type="number"
+                      value={Math.round(selectedRoom.y)}
+                      onChange={(e) => updateSelectedProp({ y: Number(e.target.value) })}
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">Width</label>
+                    <input
+                      type="number"
+                      value={Math.round(selectedRoom.width)}
+                      onChange={(e) => updateSelectedProp({ width: Math.max(16, Number(e.target.value)) })}
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">Height</label>
+                    <input
+                      type="number"
+                      value={Math.round(selectedRoom.height)}
+                      onChange={(e) => updateSelectedProp({ height: Math.max(16, Number(e.target.value)) })}
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 font-mono"
+                    />
+                  </div>
+                </div>
+                <div className="pt-2 border-t border-slate-100 space-y-1.5">
+                  <div className="font-semibold text-slate-600">Urutan Layer (Arrange)</div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button onClick={() => moveLayer(selectedRoom.id, 'front')} className="py-1.5 px-2 rounded-lg border border-slate-200 hover:bg-slate-50 font-semibold">
+                      Paling Depan
+                    </button>
+                    <button onClick={() => moveLayer(selectedRoom.id, 'back')} className="py-1.5 px-2 rounded-lg border border-slate-200 hover:bg-slate-50 font-semibold">
+                      Paling Belakang
+                    </button>
+                    <button onClick={() => moveLayer(selectedRoom.id, 'forward')} className="py-1.5 px-2 rounded-lg border border-slate-200 hover:bg-slate-50 font-semibold flex items-center justify-center gap-1">
+                      <ArrowUp className="w-3 h-3" /> Maju
+                    </button>
+                    <button onClick={() => moveLayer(selectedRoom.id, 'backward')} className="py-1.5 px-2 rounded-lg border border-slate-200 hover:bg-slate-50 font-semibold flex items-center justify-center gap-1">
+                      <ArrowDown className="w-3 h-3" /> Mundur
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="text-xs text-slate-500 py-6 text-center">
+                Klik <strong>Gambar Ruangan (R)</strong> lalu tarik kotak di atas denah.
+              </div>
+            )
+          ) : (
             <div className="space-y-3 text-xs">
-              <div>
-                <label className="block font-semibold mb-1">Label Nama Ruangan</label>
-                <input
-                  value={selectedRoom.name}
-                  onChange={(e) => updateSelectedProp({ name: e.target.value })}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
-                />
+              <div className="flex gap-1.5">
+                <button
+                  onClick={() => setLayerFilter('all')}
+                  className={`flex-1 py-1.5 rounded-lg border font-bold ${
+                    layerFilter === 'all' ? 'bg-[#E8EFF8] border-[#1F3864] text-[#1F3864]' : 'border-slate-200 text-slate-600'
+                  }`}
+                >
+                  Semua ({rooms.length})
+                </button>
+                <button
+                  onClick={() => setLayerFilter('overlap')}
+                  className={`flex-1 py-1.5 rounded-lg border font-bold ${
+                    layerFilter === 'overlap' ? 'bg-[#FDF1F0] border-[#C04842] text-[#C04842]' : 'border-slate-200 text-slate-600'
+                  }`}
+                >
+                  Tumpang Tindih ({overlappingIds.size})
+                </button>
               </div>
-              <div>
-                <label className="block font-semibold mb-1">Kode Unik Ruangan</label>
-                <input
-                  value={selectedRoom.code}
-                  onChange={(e) => updateSelectedProp({ code: e.target.value.toUpperCase() })}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm font-mono"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="block font-semibold mb-1">Posisi X</label>
-                  <input
-                    type="number"
-                    value={selectedRoom.x}
-                    onChange={(e) => updateSelectedProp({ x: Number(e.target.value) })}
-                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold mb-1">Posisi Y</label>
-                  <input
-                    type="number"
-                    value={selectedRoom.y}
-                    onChange={(e) => updateSelectedProp({ y: Number(e.target.value) })}
-                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold mb-1">Lebar (Width)</label>
-                  <input
-                    type="number"
-                    value={selectedRoom.width}
-                    onChange={(e) => updateSelectedProp({ width: Math.max(32, Number(e.target.value)) })}
-                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold mb-1">Tinggi (Height)</label>
-                  <input
-                    type="number"
-                    value={selectedRoom.height}
-                    onChange={(e) => updateSelectedProp({ height: Math.max(32, Number(e.target.value)) })}
-                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 font-mono"
-                  />
-                </div>
+              <div className="space-y-1.5 max-h-72 overflow-y-auto">
+                {displayedLayers.length === 0 ? (
+                  <div className="text-center text-slate-400 py-6">Tidak ada layer.</div>
+                ) : (
+                  displayedLayers.map((r) => (
+                    <div
+                      key={r.id}
+                      onClick={() => setSelectedRoomId(r.id)}
+                      className={`p-2 rounded-lg border flex items-center justify-between gap-2 cursor-pointer ${
+                        r.id === selectedRoomId
+                          ? 'bg-[#E8EFF8] border-[#1F3864]'
+                          : 'bg-[#F8FAFC] border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="font-bold text-[#1F3864] truncate">
+                          {r.code} — {r.name}
+                        </div>
+                        <div className="text-[10px] text-slate-500 font-mono">
+                          {Math.round(r.width)}×{Math.round(r.height)}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
+                        <button
+                          onClick={() => setHiddenIds((p) => ({ ...p, [r.id]: !p[r.id] }))}
+                          className="p-1 rounded hover:bg-white"
+                          title="Sembunyikan/Tampilkan"
+                        >
+                          {hiddenIds[r.id] ? <EyeOff className="w-3.5 h-3.5 text-slate-400" /> : <Eye className="w-3.5 h-3.5 text-slate-600" />}
+                        </button>
+                        <button
+                          onClick={() => setLockedIds((p) => ({ ...p, [r.id]: !p[r.id] }))}
+                          className="p-1 rounded hover:bg-white"
+                          title="Kunci/Buka"
+                        >
+                          {lockedIds[r.id] ? <Lock className="w-3.5 h-3.5 text-[#D9A030]" /> : <Unlock className="w-3.5 h-3.5 text-slate-500" />}
+                        </button>
+                        <button
+                          onClick={() => {
+                            const next = rooms.filter((x) => x.id !== r.id);
+                            commitRooms(next);
+                            if (selectedRoomId === r.id) setSelectedRoomId(next[0]?.id ?? '');
+                          }}
+                          className="p-1 rounded hover:bg-white text-[#C04842]"
+                          title="Hapus"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))
+                )}
               </div>
             </div>
-          ) : (
-            <div className="text-xs text-slate-500">Pilih atau tambah ruangan pada kanvas.</div>
           )}
         </div>
       </div>
