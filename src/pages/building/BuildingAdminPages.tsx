@@ -1,25 +1,37 @@
 import React, { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { Building2, CheckCircle2, Sparkles, Upload } from 'lucide-react';
+import { Building2, CheckCircle2, RotateCcw, Sparkles, Upload } from 'lucide-react';
 import { DesktopShell } from '../../components/ui/DesktopShell';
 import { useHyperview } from '../../context/HyperviewContext';
 
 // ADG-01: Gedung, Lantai & Denah
 export const AdgBuildingsPage: React.FC = () => {
-  const { buildings } = useHyperview();
+  const { buildings, resetFloorplans } = useHyperview();
 
   return (
     <DesktopShell
       section="building"
       title="Gedung, Lantai & Denah"
-      subtitle="Kelola versi denah digital dan status publikasi (ADG-01)"
+      subtitle="Kelola versi denah digital dan status publikasi (ADG-01 · Cloud Supabase)"
       actions={
-        <Link
-          to="/dashboard/building/upload-ai"
-          className="px-4 py-2 bg-[#1F3864] text-white rounded-lg text-sm font-semibold hover:bg-[#2E5597]"
-        >
-          + Unggah Denah AI
-        </Link>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => {
+              if (confirm('Reset seluruh denah dan status Finalisasi & Publikasi ke awal (draft)?')) {
+                resetFloorplans();
+              }
+            }}
+            className="px-3 py-2 bg-[#FDF1F0] text-[#C04842] border border-[#C04842]/30 rounded-lg text-xs font-bold hover:bg-[#fae2e0] flex items-center gap-1.5"
+          >
+            <RotateCcw className="w-3.5 h-3.5" /> Reset Denah
+          </button>
+          <Link
+            to="/dashboard/building/upload-ai"
+            className="px-4 py-2 bg-[#1F3864] text-white rounded-lg text-sm font-semibold hover:bg-[#2E5597]"
+          >
+            + Unggah Denah AI
+          </Link>
+        </div>
       }
     >
       <div className="space-y-4">
@@ -194,56 +206,37 @@ export const AdgEditorPage: React.FC = () => {
   const [roomLabels, setRoomLabels] = useState<Record<string, string>>(
     Object.fromEntries(floor.rooms.map((r) => [r.id, r.name]))
   );
-  const uploadedBg =
-    typeof window !== 'undefined'
-      ? localStorage.getItem(`hyperview_floorplan_image_${floor.id}`) ||
-        localStorage.getItem('hyperview_floorplan_image_f-a1')
-      : null;
-  const [showRoomOverlay, setShowRoomOverlay] = useState(!uploadedBg);
 
   return (
     <DesktopShell
       section="building"
-      title={`Editor Denah Hasil AI — ${floor.name}`}
-      subtitle="Koreksi label nama ruangan dan batas poligon sebelum penempatan aset (ADG-03)"
+      title={`Editor Denah 2D Hasil AI — ${floor.name}`}
+      subtitle="Rancangan vektor 2D CAD hasil konversi sistem Hyperview (bukan JPG/PNG mentah · ADG-03)"
       actions={
-        <div className="flex items-center gap-2">
-          {uploadedBg && (
-            <button
-              onClick={() => setShowRoomOverlay((v) => !v)}
-              className={`px-3 py-2 rounded-lg text-xs font-semibold border ${
-                showRoomOverlay
-                  ? 'bg-[#E8EFF8] border-[#1F3864] text-[#1F3864]'
-                  : 'bg-white border-slate-300 text-slate-700'
-              }`}
-            >
-              {showRoomOverlay ? 'Sembunyikan Kotak Overlay' : 'Tampilkan Overlay Ruangan'}
-            </button>
-          )}
-          <Link
-            to={`/dashboard/building/assets/${floor.id}`}
-            className="px-4 py-2 bg-[#1F3864] text-white rounded-lg text-sm font-semibold"
-          >
-            Lanjut Penempatan Aset →
-          </Link>
-        </div>
+        <Link
+          to={`/dashboard/building/assets/${floor.id}`}
+          className="px-4 py-2 bg-[#1F3864] text-white rounded-lg text-sm font-semibold"
+        >
+          Lanjut Penempatan Aset →
+        </Link>
       }
     >
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="lg:col-span-2 bg-white rounded-xl border border-slate-200 p-5">
-          <svg viewBox="0 0 370 270" className="w-full h-auto bg-white border border-slate-200 rounded-xl">
-            {uploadedBg && (
-              <image
-                href={uploadedBg}
-                x="0"
-                y="0"
-                width="370"
-                height="270"
-                preserveAspectRatio="xMidYMid meet"
-                opacity="1"
-              />
-            )}
-            {showRoomOverlay && floor.rooms.map((r) => {
+        <div className="lg:col-span-2 bg-white rounded-xl border border-slate-200 p-5 space-y-2">
+          <div className="flex items-center justify-between text-[11px] text-slate-500">
+            <span className="font-semibold text-[#1F3864]">Mode: 2D Architectural Floor Plan (Vector SVG)</span>
+            <span>Skala 1:100 · Grid 10px</span>
+          </div>
+          <svg viewBox="0 0 370 270" className="w-full h-auto bg-[#F8FAFC] border-2 border-[#1F3864] rounded-xl">
+            <defs>
+              <pattern id="cadGrid" width="16" height="16" patternUnits="userSpaceOnUse">
+                <path d="M 16 0 L 0 0 0 16" fill="none" stroke="#E2E8F0" strokeWidth="0.6" />
+              </pattern>
+            </defs>
+            <rect width="370" height="270" fill="url(#cadGrid)" />
+            {/* Dinding luar utama */}
+            <rect x="8" y="8" width="354" height="254" fill="none" stroke="#1F3864" strokeWidth="4" />
+            {floor.rooms.map((r) => {
               const active = r.id === selectedRoomId;
               return (
                 <g key={r.id} onClick={() => setSelectedRoomId(r.id)} className="cursor-pointer">
@@ -252,11 +245,19 @@ export const AdgEditorPage: React.FC = () => {
                     y={r.y}
                     width={r.width}
                     height={r.height}
-                    rx={6}
-                    fill={uploadedBg ? (active ? 'rgba(31,56,100,0.12)' : 'transparent') : (active ? '#DCE8F8' : r.color ?? '#F6F6F6')}
-                    stroke={active ? '#1F3864' : '#64748B'}
-                    strokeWidth={active ? 2.5 : 1.2}
-                    strokeDasharray={active ? '6 3' : uploadedBg ? '4 2' : undefined}
+                    rx={2}
+                    fill={active ? '#DCE8F8' : '#FFFFFF'}
+                    stroke="#1F3864"
+                    strokeWidth={active ? 3 : 2}
+                  />
+                  {/* Simbol bukaan pintu 2D */}
+                  <line x1={r.x + 12} y1={r.y + r.height} x2={r.x + 28} y2={r.y + r.height} stroke="#FFFFFF" strokeWidth="3.5" />
+                  <path
+                    d={`M ${r.x + 12} ${r.y + r.height} A 16 16 0 0 0 ${r.x + 28} ${r.y + r.height - 16}`}
+                    fill="none"
+                    stroke="#2E5597"
+                    strokeWidth="1"
+                    strokeDasharray="2 2"
                   />
                   <text x={r.x + r.width / 2} y={r.y + r.height / 2 - 4} textAnchor="middle" fontSize="11" fontWeight="bold" fill="#1F3864">
                     {r.code}

@@ -111,6 +111,7 @@ interface HyperviewContextValue extends PersistedState {
   addAuditLog: (action: string, target: string, detail: string) => void;
   triggerIoTAlarm: (assetId: string, valueText: string) => Ticket;
   publishFloor: (buildingId: string, floorId: string) => void;
+  resetFloorplans: () => void;
   resetDemoData: () => void;
   findAssetByQr: (qr: string) => Asset | undefined;
 }
@@ -146,10 +147,12 @@ export const HyperviewProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           cloudTickets,
           cloudNotifications,
           cloudAuditLogs,
+          cloudBuildings,
         ] = await Promise.all([
           sbSelect<Record<string, any>>('hv_tickets', 'order=updated_at.desc'),
           sbSelect<Record<string, any>>('hv_notifications', 'order=created_at.desc'),
           sbSelect<Record<string, any>>('hv_audit_logs', 'order=created_at.desc'),
+          sbSelect<Record<string, any>>('hv_buildings'),
         ]);
 
         setState((prev) => {
@@ -225,8 +228,19 @@ export const HyperviewProvider: React.FC<{ children: React.ReactNode }> = ({ chi
                 }))
               : prev.auditLogs;
 
+          const nextBuildings: Building[] =
+            cloudBuildings.length > 0
+              ? cloudBuildings.map((b) => ({
+                  id: b.id,
+                  name: b.name,
+                  address: b.address,
+                  floors: Array.isArray(b.floors) ? b.floors : [],
+                }))
+              : prev.buildings;
+
           return {
             ...prev,
+            buildings: nextBuildings,
             tickets: nextTickets,
             notifications: nextNotifs,
             auditLogs: nextAudit,
@@ -1029,6 +1043,24 @@ export const HyperviewProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }));
   };
 
+  const resetFloorplans = () => {
+    try {
+      Object.keys(localStorage).forEach((k) => {
+        if (k.startsWith('hyperview_floorplan_image_') || k.startsWith('hyperview_published_floorplan_image')) {
+          localStorage.removeItem(k);
+        }
+      });
+    } catch {}
+    setState((prev) => ({
+      ...prev,
+      buildings: INITIAL_BUILDINGS.map((b) => ({
+        ...b,
+        floors: b.floors.map((f) => ({ ...f, status: 'draft' as const, version: 'v1.0-draft' })),
+      })),
+      auditLogs: appendAudit(prev, 'FLOORPLAN_RESET', 'ALL', 'Mereset seluruh denah & status publikasi Admin Gedung.'),
+    }));
+  };
+
   const resetDemoData = () => {
     localStorage.removeItem(STORAGE_KEY);
     setState(DEFAULT_STATE);
@@ -1058,6 +1090,7 @@ export const HyperviewProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         addAuditLog,
         triggerIoTAlarm,
         publishFloor,
+        resetFloorplans,
         resetDemoData,
         findAssetByQr,
       }}
