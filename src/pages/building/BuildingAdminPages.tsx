@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { Building2, CheckCircle2, RotateCcw, Sparkles, Upload } from 'lucide-react';
+import { Building2, CheckCircle2, MousePointer2, PlusSquare, Redo2, RotateCcw, Save, Sparkles, Trash2, Undo2, Upload } from 'lucide-react';
 import { DesktopShell } from '../../components/ui/DesktopShell';
 import { useHyperview } from '../../context/HyperviewContext';
+import { Room } from '../../types/hyperview';
 import { vectorizeFloorplanToBlueprint } from '../../lib/floorplanVectorizer';
 
 // ADG-01: Gedung, Lantai & Denah
@@ -204,51 +205,240 @@ export const AdgUploadAiPage: React.FC = () => {
   );
 };
 
-// ADG-03: Editor Denah Hasil AI
+const GRID = 16;
+const snap = (v: number) => Math.round(v / GRID) * GRID;
+
+// ADG-03: Interactive 2D CAD Floorplan Editor (Drag, Resize, Snap-to-Grid 16px, Undo/Redo, Save Supabase)
 export const AdgEditorPage: React.FC = () => {
   const { id } = useParams();
-  const { buildings } = useHyperview();
+  const { buildings, updateFloorRooms } = useHyperview();
   const floor = buildings.flatMap((b) => b.floors).find((f) => f.id === id) ?? buildings[0].floors[0];
-  const [selectedRoomId, setSelectedRoomId] = useState(floor.rooms[0]?.id ?? '');
-  const [roomLabels, setRoomLabels] = useState<Record<string, string>>(
-    Object.fromEntries(floor.rooms.map((r) => [r.id, r.name]))
-  );
+  const svgRef = useRef<SVGSVGElement | null>(null);
+
+  const [rooms, setRooms] = useState<Room[]>(floor.rooms);
+  const [history, setHistory] = useState<Room[][]>([floor.rooms]);
+  const [histIdx, setHistIdx] = useState(0);
+  const [selectedRoomId, setSelectedRoomId] = useState<string>(floor.rooms[0]?.id ?? '');
+  const [saving, setSaving] = useState(false);
+  const [toast, setToast] = useState('');
+
+  const [dragState, setDragState] = useState<{
+    type: 'move' | 'resize';
+    roomId: string;
+    startX: number;
+    startY: number;
+    orig: Room;
+  } | null>(null);
+
   const blueprintUrl =
     typeof window !== 'undefined'
       ? localStorage.getItem(`hyperview_floorplan_image_${floor.id}`) ||
         localStorage.getItem('hyperview_floorplan_image_f-a1')
       : null;
 
+  const showToast = (msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast(''), 2500);
+  };
+
+  const commitRooms = (next: Room[]) => {
+    const sliced = history.slice(0, histIdx + 1);
+    setHistory([...sliced, next]);
+    setHistIdx(sliced.length);
+    setRooms(next);
+  };
+
+  const undo = () => {
+    if (histIdx <= 0) return;
+    const nextIdx = histIdx - 1;
+    setHistIdx(nextIdx);
+    setRooms(history[nextIdx]);
+  };
+
+  const redo = () => {
+    if (histIdx >= history.length - 1) return;
+    const nextIdx = histIdx + 1;
+    setHistIdx(nextIdx);
+    setRooms(history[nextIdx]);
+  };
+
+  const getSvgCoords = (clientX: number, clientY: number) => {
+    const svg = svgRef.current;
+    if (!svg) return { x: 0, y: 0 };
+    const rect = svg.getBoundingClientRect();
+    return {
+      x: ((clientX - rect.left) / rect.width) * 370,
+      y: ((clientY - rect.top) / rect.height) * 270,
+    };
+  };
+
+  const handleAddRoom = () => {
+    const idx = rooms.length + 1;
+    const newRoom: Room = {
+      id: `r-${Date.now()}`,
+      floorId: floor.id,
+      code: `R-${100 + idx}`,
+      name: `Ruang Baru ${idx}`,
+      x: 32,
+      y: 32,
+      width: 96,
+      height: 64,
+    };
+    commitRooms([...rooms, newRoom]);
+    setSelectedRoomId(newRoom.id);
+  };
+
+  const handleDeleteRoom = () => {
+    if (!selectedRoomId) return;
+    const next = rooms.filter((r) => r.id !== selectedRoomId);
+    commitRooms(next);
+    setSelectedRoomId(next[0]?.id ?? '');
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (!dragState) return;
+    const { x, y } = getSvgCoords(e.clientX, e.clientY);
+    const dx = x - dragState.startX;
+    const dy = y - dragState.startY;
+    setRooms((prev) =>
+      prev.map((r) => {
+        if (r.id !== dragState.roomId) return r;
+        if (dragState.type === 'move') {
+          return {
+            ...r,
+            x: Math.max(0, Math.min(370 - r.width, snap(dragState.orig.x + dx))),
+            y: Math.max(0, Math.min(270 - r.height, snap(dragState.orig.y + dy))),
+          };
+        }
+        return {
+          ...r,
+          width: Math.max(32, Math.min(370 - r.x, snap(dragState.orig.width + dx))),
+          height: Math.max(32, Math.min(270 - r.y, snap(dragState.orig.height + dy))),
+        };
+      })
+    );
+  };
+
+  const handlePointerUp = () => {
+    if (dragState) {
+      commitRooms(rooms);
+      setDragState(null);
+    }
+  };
+
+  const handleSave = async () => {
+    setSaving(true);
+    try {
+      await updateFloorRooms(floor.id, rooms);
+      showToast('✓ Denah & ruangan berhasil disimpan ke Supabase.');
+    } catch {
+      showToast('Gagal menyimpan ke Supabase.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const selectedRoom = rooms.find((r) => r.id === selectedRoomId) ?? null;
+
+  const updateSelectedProp = (patch: Partial<Room>) => {
+    if (!selectedRoom) return;
+    commitRooms(rooms.map((r) => (r.id === selectedRoom.id ? { ...r, ...patch } : r)));
+  };
+
   return (
     <DesktopShell
       section="building"
       title={`Editor Denah 2D Hasil AI — ${floor.name}`}
-      subtitle="Rancangan vektor 2D CAD hasil konversi otomatis sistem Hyperview dari gambar denah (ADG-03)"
+      subtitle="Kanvas vektor 2D CAD interaktif: drag, resize, snap-to-grid 16px (ADG-03)"
       actions={
-        <Link
-          to={`/dashboard/building/assets/${floor.id}`}
-          className="px-4 py-2 bg-[#1F3864] text-white rounded-lg text-sm font-semibold"
-        >
-          Lanjut Penempatan Aset →
-        </Link>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={handleSave}
+            disabled={saving}
+            className="px-3.5 py-2 bg-[#226646] hover:bg-[#1b5238] disabled:bg-slate-400 text-white rounded-lg text-xs font-bold flex items-center gap-1.5"
+          >
+            <Save className="w-3.5 h-3.5" /> {saving ? 'Menyimpan...' : 'Simpan Denah'}
+          </button>
+          <Link
+            to={`/dashboard/building/assets/${floor.id}`}
+            className="px-4 py-2 bg-[#1F3864] text-white rounded-lg text-sm font-semibold"
+          >
+            Lanjut Penempatan Aset →
+          </Link>
+        </div>
       }
     >
+      {toast && (
+        <div className="mb-4 px-4 py-2.5 rounded-lg bg-[#EAF4EE] border border-[#226646]/30 text-[#226646] text-xs font-bold">
+          {toast}
+        </div>
+      )}
+
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="lg:col-span-2 bg-white rounded-xl border border-slate-200 p-5 space-y-2">
-          <div className="flex items-center justify-between text-[11px] text-slate-500">
-            <span className="font-semibold text-[#1F3864]">
-              Mode: {blueprintUrl ? '2D CAD Blueprint Hasil Olahan AI Vision' : '2D Architectural Vector Default'}
-            </span>
-            <span>Skala 1:100 · Grid 16px</span>
+        <div className="lg:col-span-2 bg-white rounded-xl border border-slate-200 p-5 space-y-3">
+          {/* CAD Toolbar */}
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-[#F8FAFC] border border-slate-200 rounded-xl p-2">
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                className="px-2.5 py-1.5 rounded-lg bg-[#1F3864] text-white text-xs font-semibold flex items-center gap-1"
+              >
+                <MousePointer2 className="w-3.5 h-3.5" /> Select
+              </button>
+              <button
+                type="button"
+                onClick={handleAddRoom}
+                className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-[#E8EFF8] text-[#1F3864] text-xs font-semibold flex items-center gap-1"
+              >
+                <PlusSquare className="w-3.5 h-3.5" /> Tambah Ruangan
+              </button>
+              <button
+                type="button"
+                onClick={handleDeleteRoom}
+                disabled={!selectedRoom}
+                className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-[#FDF1F0] text-[#C04842] disabled:opacity-40 text-xs font-semibold flex items-center gap-1"
+              >
+                <Trash2 className="w-3.5 h-3.5" /> Hapus
+              </button>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={undo}
+                disabled={histIdx <= 0}
+                className="p-1.5 rounded-lg bg-white border border-slate-300 disabled:opacity-40 hover:bg-slate-100"
+                title="Undo"
+              >
+                <Undo2 className="w-4 h-4 text-[#1F3864]" />
+              </button>
+              <button
+                type="button"
+                onClick={redo}
+                disabled={histIdx >= history.length - 1}
+                className="p-1.5 rounded-lg bg-white border border-slate-300 disabled:opacity-40 hover:bg-slate-100"
+                title="Redo"
+              >
+                <Redo2 className="w-4 h-4 text-[#1F3864]" />
+              </button>
+              <span className="text-[11px] text-slate-500 pl-2">Grid: 16px</span>
+            </div>
           </div>
-          <svg viewBox="0 0 370 270" className="w-full h-auto bg-[#F8FAFC] border-2 border-[#1F3864] rounded-xl">
+
+          <svg
+            ref={svgRef}
+            viewBox="0 0 370 270"
+            onPointerMove={handlePointerMove}
+            onPointerUp={handlePointerUp}
+            onPointerLeave={handlePointerUp}
+            className="w-full h-auto bg-[#F8FAFC] border-2 border-[#1F3864] rounded-xl select-none"
+          >
             <defs>
               <pattern id="cadGrid" width="16" height="16" patternUnits="userSpaceOnUse">
                 <path d="M 16 0 L 0 0 0 16" fill="none" stroke="#E2E8F0" strokeWidth="0.6" />
               </pattern>
             </defs>
             <rect width="370" height="270" fill="url(#cadGrid)" />
-            {blueprintUrl ? (
+            {blueprintUrl && (
               <image
                 href={blueprintUrl}
                 x="0"
@@ -256,59 +446,152 @@ export const AdgEditorPage: React.FC = () => {
                 width="370"
                 height="270"
                 preserveAspectRatio="xMidYMid meet"
+                opacity="0.45"
               />
-            ) : (
-              <>
-                <rect x="8" y="8" width="354" height="254" fill="none" stroke="#1F3864" strokeWidth="4" />
-                {floor.rooms.map((r) => {
-                  const active = r.id === selectedRoomId;
-                  return (
-                    <g key={r.id} onClick={() => setSelectedRoomId(r.id)} className="cursor-pointer">
-                      <rect
-                        x={r.x}
-                        y={r.y}
-                        width={r.width}
-                        height={r.height}
-                        rx={2}
-                        fill={active ? '#DCE8F8' : '#FFFFFF'}
-                        stroke="#1F3864"
-                        strokeWidth={active ? 3 : 2}
-                      />
-                      <line x1={r.x + 12} y1={r.y + r.height} x2={r.x + 28} y2={r.y + r.height} stroke="#FFFFFF" strokeWidth="3.5" />
-                      <path
-                        d={`M ${r.x + 12} ${r.y + r.height} A 16 16 0 0 0 ${r.x + 28} ${r.y + r.height - 16}`}
-                        fill="none"
-                        stroke="#2E5597"
-                        strokeWidth="1"
-                        strokeDasharray="2 2"
-                      />
-                      <text x={r.x + r.width / 2} y={r.y + r.height / 2 - 4} textAnchor="middle" fontSize="11" fontWeight="bold" fill="#1F3864">
-                        {r.code}
-                      </text>
-                      <text x={r.x + r.width / 2} y={r.y + r.height / 2 + 12} textAnchor="middle" fontSize="9" fill="#334155">
-                        {(roomLabels[r.id] ?? r.name).slice(0, 20)}
-                      </text>
-                    </g>
-                  );
-                })}
-              </>
             )}
+            <rect x="4" y="4" width="362" height="262" fill="none" stroke="#1F3864" strokeWidth="3" />
+            {rooms.map((r) => {
+              const active = r.id === selectedRoomId;
+              return (
+                <g key={r.id}>
+                  <rect
+                    x={r.x}
+                    y={r.y}
+                    width={r.width}
+                    height={r.height}
+                    rx={2}
+                    fill={active ? 'rgba(220,232,248,0.85)' : 'rgba(255,255,255,0.75)'}
+                    stroke="#1F3864"
+                    strokeWidth={active ? 2.5 : 1.5}
+                    className="cursor-move"
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      setSelectedRoomId(r.id);
+                      const pt = getSvgCoords(e.clientX, e.clientY);
+                      setDragState({ type: 'move', roomId: r.id, startX: pt.x, startY: pt.y, orig: { ...r } });
+                    }}
+                  />
+                  <text
+                    x={r.x + r.width / 2}
+                    y={r.y + r.height / 2 - 4}
+                    textAnchor="middle"
+                    fontSize="10"
+                    fontWeight="bold"
+                    fill="#1F3864"
+                    className="pointer-events-none"
+                  >
+                    {r.code}
+                  </text>
+                  <text
+                    x={r.x + r.width / 2}
+                    y={r.y + r.height / 2 + 10}
+                    textAnchor="middle"
+                    fontSize="8.5"
+                    fill="#334155"
+                    className="pointer-events-none"
+                  >
+                    {r.name.slice(0, 18)}
+                  </text>
+                  {active && (
+                    <>
+                      <text
+                        x={r.x + r.width / 2}
+                        y={r.y - 4}
+                        textAnchor="middle"
+                        fontSize="7"
+                        fill="#2E5597"
+                        fontWeight="bold"
+                        className="pointer-events-none"
+                      >
+                        {r.width} × {r.height}
+                      </text>
+                      {/* Corner resize handle */}
+                      <rect
+                        x={r.x + r.width - 7}
+                        y={r.y + r.height - 7}
+                        width={10}
+                        height={10}
+                        rx={2}
+                        fill="#1F3864"
+                        stroke="#FFFFFF"
+                        strokeWidth={1.5}
+                        className="cursor-nwse-resize"
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                          const pt = getSvgCoords(e.clientX, e.clientY);
+                          setDragState({ type: 'resize', roomId: r.id, startX: pt.x, startY: pt.y, orig: { ...r } });
+                        }}
+                      />
+                    </>
+                  )}
+                </g>
+              );
+            })}
           </svg>
         </div>
 
         <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
           <div className="font-bold text-sm text-[#1F3864]">Properti Ruangan Terpilih</div>
-          <div>
-            <label className="block text-xs font-semibold mb-1">Label Nama Ruangan</label>
-            <input
-              value={roomLabels[selectedRoomId] ?? ''}
-              onChange={(e) => setRoomLabels({ ...roomLabels, [selectedRoomId]: e.target.value })}
-              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
-            />
-          </div>
-          <div className="text-xs text-slate-500">
-            Perubahan label disimpan pada sesi editor. Klik <strong>Lanjut Penempatan Aset</strong> untuk menaruh ikon aset/sensor.
-          </div>
+          {selectedRoom ? (
+            <div className="space-y-3 text-xs">
+              <div>
+                <label className="block font-semibold mb-1">Label Nama Ruangan</label>
+                <input
+                  value={selectedRoom.name}
+                  onChange={(e) => updateSelectedProp({ name: e.target.value })}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Kode Unik Ruangan</label>
+                <input
+                  value={selectedRoom.code}
+                  onChange={(e) => updateSelectedProp({ code: e.target.value.toUpperCase() })}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm font-mono"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block font-semibold mb-1">Posisi X</label>
+                  <input
+                    type="number"
+                    value={selectedRoom.x}
+                    onChange={(e) => updateSelectedProp({ x: Number(e.target.value) })}
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Posisi Y</label>
+                  <input
+                    type="number"
+                    value={selectedRoom.y}
+                    onChange={(e) => updateSelectedProp({ y: Number(e.target.value) })}
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Lebar (Width)</label>
+                  <input
+                    type="number"
+                    value={selectedRoom.width}
+                    onChange={(e) => updateSelectedProp({ width: Math.max(32, Number(e.target.value)) })}
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Tinggi (Height)</label>
+                  <input
+                    type="number"
+                    value={selectedRoom.height}
+                    onChange={(e) => updateSelectedProp({ height: Math.max(32, Number(e.target.value)) })}
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 font-mono"
+                  />
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="text-xs text-slate-500">Pilih atau tambah ruangan pada kanvas.</div>
+          )}
         </div>
       </div>
     </DesktopShell>

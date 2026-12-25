@@ -7,6 +7,7 @@ import {
   Building,
   NetworkDevice,
   OfflineQueueItem,
+  Room,
   SparePart,
   Ticket,
   TicketCategory,
@@ -111,6 +112,8 @@ interface HyperviewContextValue extends PersistedState {
   addAuditLog: (action: string, target: string, detail: string) => void;
   triggerIoTAlarm: (assetId: string, valueText: string) => Ticket;
   publishFloor: (buildingId: string, floorId: string) => void;
+  updateFloorRooms: (floorId: string, rooms: Room[]) => Promise<void>;
+  saveFloorAssetsToCloud: (updatedAssets: Asset[]) => Promise<void>;
   resetFloorplans: () => void;
   resetDemoData: () => void;
   findAssetByQr: (qr: string) => Asset | undefined;
@@ -1043,6 +1046,61 @@ export const HyperviewProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }));
   };
 
+  const updateFloorRooms = async (floorId: string, rooms: Room[]) => {
+    const nextBuildings = state.buildings.map((b) => ({
+      ...b,
+      floors: b.floors.map((f) => (f.id !== floorId ? f : { ...f, rooms })),
+    }));
+    setState((prev) => ({
+      ...prev,
+      buildings: prev.buildings.map((b) => ({
+        ...b,
+        floors: b.floors.map((f) => (f.id !== floorId ? f : { ...f, rooms })),
+      })),
+      auditLogs: appendAudit(prev, 'FLOORPLAN_ROOMS_UPDATE', floorId, `Menyimpan ${rooms.length} ruangan pada denah ${floorId}.`),
+    }));
+    if (isSupabaseConfigured) {
+      await sbUpsert(
+        'hv_buildings',
+        nextBuildings.map((b) => ({
+          id: b.id,
+          name: b.name,
+          address: b.address,
+          floors: b.floors,
+        }))
+      );
+    }
+  };
+
+  const saveFloorAssetsToCloud = async (updatedAssets: Asset[]) => {
+    setState((prev) => ({
+      ...prev,
+      assets: prev.assets.map((a) => updatedAssets.find((u) => u.id === a.id) ?? a).concat(
+        updatedAssets.filter((u) => !prev.assets.some((a) => a.id === u.id))
+      ),
+      auditLogs: appendAudit(prev, 'ASSETS_COORDS_SAVE', `${updatedAssets.length} aset`, `Menyimpan posisi koordinat & metadata aset ke Supabase.`),
+    }));
+    if (isSupabaseConfigured) {
+      await sbUpsert(
+        'hv_assets',
+        updatedAssets.map((a) => ({
+          id: a.id,
+          qr_code: a.qrCode,
+          name: a.name,
+          category: a.category,
+          building_id: a.buildingId,
+          floor_id: a.floorId,
+          room_id: a.roomId,
+          room_name: a.roomName,
+          x: a.x,
+          y: a.y,
+          sensor_telemetry: a.sensorValue ? { value: a.sensorValue, lastSeen: a.lastSeen ?? null } : null,
+          status: a.status,
+        }))
+      );
+    }
+  };
+
   const resetFloorplans = () => {
     try {
       Object.keys(localStorage).forEach((k) => {
@@ -1090,6 +1148,8 @@ export const HyperviewProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         addAuditLog,
         triggerIoTAlarm,
         publishFloor,
+        updateFloorRooms,
+        saveFloorAssetsToCloud,
         resetFloorplans,
         resetDemoData,
         findAssetByQr,

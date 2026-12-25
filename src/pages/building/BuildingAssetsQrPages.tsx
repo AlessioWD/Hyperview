@@ -1,8 +1,21 @@
 import React, { useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { CheckCircle2, Eye, Pencil, Plus, Printer, QrCode, Trash2 } from 'lucide-react';
+import { QRCodeSVG } from 'qrcode.react';
+import {
+  CheckCircle2,
+  Eye,
+  Loader2,
+  Pencil,
+  Plus,
+  Printer,
+  Save,
+  ShieldCheck,
+  Trash2,
+  XCircle,
+} from 'lucide-react';
 import { DesktopShell } from '../../components/ui/DesktopShell';
 import { useHyperview } from '../../context/HyperviewContext';
+import { Asset } from '../../types/hyperview';
 
 const CATEGORY_COLORS: Record<string, string> = {
   'HVAC / AC': '#2E5597',
@@ -14,32 +27,26 @@ const CATEGORY_COLORS: Record<string, string> = {
   Lainnya: '#1F3864',
 };
 
-interface PlacedPin {
-  id: string;
-  x: number;
-  y: number;
-  assetName: string;
-  category: string;
-  qrCode?: string;
-}
-
-// ADG-04: Penempatan Aset & Live Monitoring 2D (View Mode / Edit Mode + Draggable PIN Aset)
+// ADG-04: Penempatan Aset & Live Monitoring 2D (Save ke Cloud Supabase)
 export const AdgAssetsPage: React.FC = () => {
   const { id } = useParams();
-  const { buildings, assets } = useHyperview();
+  const { buildings, assets, saveFloorAssetsToCloud } = useHyperview();
   const floor = buildings.flatMap((b) => b.floors).find((f) => f.id === id) ?? buildings[0].floors[0];
-  const floorAssets = assets.filter((a) => a.floorId === floor.id);
   const svgRef = useRef<SVGSVGElement | null>(null);
 
+  const [localAssets, setLocalAssets] = useState<Asset[]>(() =>
+    assets.filter((a) => a.floorId === floor.id)
+  );
   const [mode, setMode] = useState<'view' | 'edit'>('view');
   const [isPlacing, setIsPlacing] = useState(false);
-  const [selectedAssetId, setSelectedAssetId] = useState<string>(assets[0]?.id ?? '');
+  const [selectedAssetTemplateId, setSelectedAssetTemplateId] = useState<string>(assets[0]?.id ?? '');
   const [newAssetName, setNewAssetName] = useState<string>('');
   const [liveMode, setLiveMode] = useState(true);
-
-  const [pins, setPins] = useState<PlacedPin[]>([]);
-  const [selectedPinId, setSelectedPinId] = useState<string | null>(null);
-  const [draggingPinId, setDraggingPinId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [hasUnsaved, setHasUnsaved] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [toast, setToast] = useState<{ ok: boolean; msg: string } | null>(null);
 
   const blueprintUrl =
     typeof window !== 'undefined'
@@ -60,40 +67,66 @@ export const AdgAssetsPage: React.FC = () => {
   const handleSvgClick = (e: React.MouseEvent<SVGSVGElement>) => {
     if (mode !== 'edit' || !isPlacing) return;
     const { x, y } = getSvgCoords(e.clientX, e.clientY);
-    const baseAsset = assets.find((a) => a.id === selectedAssetId);
-    const pin: PlacedPin = {
-      id: `pin-${Date.now()}`,
+    const base = assets.find((a) => a.id === selectedAssetTemplateId);
+    const newId = `a-${Date.now()}`;
+    const newAsset: Asset = {
+      id: newId,
+      qrCode: `HV-PIN-${String(Date.now()).slice(-4)}`,
+      name: newAssetName.trim() || base?.name || `PIN Aset ${localAssets.length + 1}`,
+      category: base?.category ?? 'Lainnya',
+      buildingId: floor.buildingId,
+      floorId: floor.id,
+      roomId: floor.rooms[0]?.id ?? 'r-1',
+      roomName: floor.rooms[0]?.name ?? floor.name,
       x,
       y,
-      assetName: newAssetName.trim() || baseAsset?.name || `PIN Aset ${pins.length + 1}`,
-      category: baseAsset?.category || 'Lainnya',
-      qrCode: baseAsset?.qrCode,
+      status: 'normal',
     };
-    setPins((prev) => [...prev, pin]);
-    setSelectedPinId(pin.id);
+    setLocalAssets((prev) => [...prev, newAsset]);
+    setSelectedId(newId);
     setNewAssetName('');
     setIsPlacing(false);
+    setHasUnsaved(true);
   };
 
   const handlePointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
-    if (!draggingPinId || mode !== 'edit') return;
+    if (!draggingId || mode !== 'edit') return;
     const { x, y } = getSvgCoords(e.clientX, e.clientY);
-    setPins((prev) => prev.map((p) => (p.id === draggingPinId ? { ...p, x, y } : p)));
+    setLocalAssets((prev) => prev.map((a) => (a.id === draggingId ? { ...a, x, y } : a)));
+    setHasUnsaved(true);
   };
 
-  const handlePointerUp = () => {
-    setDraggingPinId(null);
+  const handlePointerUp = () => setDraggingId(null);
+
+  const handleSaveCloud = async () => {
+    setSaving(true);
+    setToast(null);
+    try {
+      await saveFloorAssetsToCloud(localAssets);
+      setHasUnsaved(false);
+      setToast({ ok: true, msg: '✓ Koordinat & data aset berhasil disimpan ke Supabase.' });
+    } catch {
+      setToast({ ok: false, msg: 'Gagal menyimpan perubahan ke Supabase.' });
+    } finally {
+      setSaving(false);
+      setTimeout(() => setToast(null), 3500);
+    }
   };
 
-  const selectedPin = pins.find((p) => p.id === selectedPinId) ?? null;
+  const selectedAsset = localAssets.find((a) => a.id === selectedId) ?? null;
 
   return (
     <DesktopShell
       section="building"
       title={`Penempatan Aset — ${floor.name}`}
-      subtitle="Rancangan denah 2D Hyperview dengan PIN Aset yang dapat digeser & diberi nama (ADG-04)"
+      subtitle="Koordinat PIN Aset tersimpan ke cloud Supabase (ADG-04)"
       actions={
         <div className="flex items-center gap-2">
+          {hasUnsaved && (
+            <span className="text-[11px] font-bold text-[#9A6B12] bg-[#FEF6E7] px-2.5 py-1 rounded-full">
+              ● Belum disimpan
+            </span>
+          )}
           <div className="inline-flex rounded-lg border border-slate-200 overflow-hidden bg-white">
             <button
               onClick={() => {
@@ -116,24 +149,44 @@ export const AdgAssetsPage: React.FC = () => {
             </button>
           </div>
           <button
+            onClick={handleSaveCloud}
+            disabled={saving || !hasUnsaved}
+            className="px-3.5 py-1.5 rounded-lg text-xs font-bold bg-[#226646] hover:bg-[#1b5238] disabled:bg-slate-300 text-white flex items-center gap-1.5"
+          >
+            {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+            Simpan Perubahan
+          </button>
+          <button
             onClick={() => setLiveMode((v) => !v)}
             className={`px-3 py-1.5 rounded-lg text-xs font-bold ${
-              liveMode ? 'bg-[#226646] text-white' : 'bg-slate-200 text-slate-700'
+              liveMode ? 'bg-[#2E5597] text-white' : 'bg-slate-200 text-slate-700'
             }`}
           >
-            {liveMode ? '● Live 2D: ON' : 'Live 2D: OFF'}
+            {liveMode ? '● Live 2D' : 'Live OFF'}
           </button>
         </div>
       }
     >
+      {toast && (
+        <div
+          className={`mb-4 px-4 py-2.5 rounded-lg text-xs font-bold border ${
+            toast.ok
+              ? 'bg-[#EAF4EE] border-[#226646]/30 text-[#226646]'
+              : 'bg-[#FDF1F0] border-[#C04842]/30 text-[#C04842]'
+          }`}
+        >
+          {toast.msg}
+        </div>
+      )}
+
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 bg-white rounded-xl border border-slate-200 p-5 space-y-3">
           {mode === 'edit' && (
             <div className="flex flex-wrap items-center gap-2 bg-[#F8FAFC] border border-slate-200 rounded-xl p-3">
               <select
-                value={selectedAssetId}
+                value={selectedAssetTemplateId}
                 onChange={(e) => {
-                  setSelectedAssetId(e.target.value);
+                  setSelectedAssetTemplateId(e.target.value);
                   const found = assets.find((a) => a.id === e.target.value);
                   if (found) setNewAssetName(found.name);
                 }}
@@ -190,101 +243,72 @@ export const AdgAssetsPage: React.FC = () => {
                 width="370"
                 height="270"
                 preserveAspectRatio="xMidYMid meet"
+                opacity="0.55"
               />
-            ) : (
-              <>
-                <rect x="8" y="8" width="354" height="254" fill="none" stroke="#1F3864" strokeWidth="4" />
-                {floor.rooms.map((r) => (
-                  <g key={r.id}>
-                    <rect
-                      x={r.x}
-                      y={r.y}
-                      width={r.width}
-                      height={r.height}
-                      rx={2}
-                      fill="#FFFFFF"
-                      stroke="#1F3864"
-                      strokeWidth={1.8}
-                    />
-                    <text x={r.x + 8} y={r.y + 18} fontSize="10" fontWeight="bold" fill="#1F3864">
-                      {r.code}
-                    </text>
-                  </g>
-                ))}
-              </>
-            )}
+            ) : null}
 
-            {/* Existing assets color-classified by category */}
-            {floorAssets.map((a) => {
+            <rect x="4" y="4" width="362" height="262" fill="none" stroke="#1F3864" strokeWidth="3" />
+            {floor.rooms.map((r) => (
+              <g key={r.id}>
+                <rect
+                  x={r.x}
+                  y={r.y}
+                  width={r.width}
+                  height={r.height}
+                  rx={2}
+                  fill={blueprintUrl ? 'rgba(255,255,255,0.45)' : '#FFFFFF'}
+                  stroke="#1F3864"
+                  strokeWidth={1.5}
+                />
+                <text x={r.x + 6} y={r.y + 14} fontSize="8.5" fontWeight="bold" fill="#1F3864">
+                  {r.code}
+                </text>
+              </g>
+            ))}
+
+            {localAssets.map((a) => {
               const catColor = CATEGORY_COLORS[a.category] ?? '#1F3864';
               const statusColor =
                 a.status === 'critical' ? '#C04842' : a.status === 'warning' ? '#D9A030' : catColor;
+              const isSel = a.id === selectedId;
               return (
-                <g key={a.id}>
+                <g
+                  key={a.id}
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    setSelectedId(a.id);
+                    if (mode === 'edit') setDraggingId(a.id);
+                  }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setSelectedId(a.id);
+                  }}
+                  className={mode === 'edit' ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'}
+                >
                   {liveMode && (a.status === 'critical' || a.status === 'warning') && (
                     <circle cx={a.x} cy={a.y} r={14} fill={statusColor} opacity={0.28}>
                       <animate attributeName="r" values="10;18;10" dur="1.6s" repeatCount="indefinite" />
                     </circle>
                   )}
-                  <circle cx={a.x} cy={a.y} r={8.5} fill={statusColor} stroke="#FFFFFF" strokeWidth={1.5} />
+                  <circle
+                    cx={a.x}
+                    cy={a.y}
+                    r={isSel ? 11 : 9}
+                    fill={statusColor}
+                    stroke={isSel ? '#1F3864' : '#FFFFFF'}
+                    strokeWidth={isSel ? 2.5 : 1.5}
+                  />
                   <text x={a.x} y={a.y + 2.8} textAnchor="middle" fontSize="6.5" fill="white" fontWeight="bold">
                     A
                   </text>
+                  <text x={a.x} y={a.y - 12} textAnchor="middle" fontSize="7" fontWeight="bold" fill="#1F3864">
+                    {a.name.slice(0, 16)}
+                  </text>
                   {liveMode && a.sensorValue && (
-                    <text
-                      x={a.x}
-                      y={a.y + 18}
-                      textAnchor="middle"
-                      fontSize="6.5"
-                      fontWeight="bold"
-                      fill="#1F3864"
-                    >
+                    <text x={a.x} y={a.y + 18} textAnchor="middle" fontSize="6.5" fontWeight="bold" fill="#1F3864">
                       {a.sensorValue}
                     </text>
                   )}
-                </g>
-              );
-            })}
-
-            {/* Newly placed draggable PIN Aset markers */}
-            {pins.map((p) => {
-              const pinColor = CATEGORY_COLORS[p.category] ?? '#226646';
-              const isSelected = p.id === selectedPinId;
-              return (
-                <g
-                  key={p.id}
-                  onPointerDown={(e) => {
-                    e.stopPropagation();
-                    setSelectedPinId(p.id);
-                    if (mode === 'edit') setDraggingPinId(p.id);
-                  }}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setSelectedPinId(p.id);
-                  }}
-                  className={mode === 'edit' ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'}
-                >
-                  <circle
-                    cx={p.x}
-                    cy={p.y}
-                    r={isSelected ? 11 : 9}
-                    fill={pinColor}
-                    stroke={isSelected ? '#1F3864' : '#FFFFFF'}
-                    strokeWidth={isSelected ? 2.5 : 1.5}
-                  />
-                  <text x={p.x} y={p.y + 3} textAnchor="middle" fontSize="6.5" fill="#FFFFFF" fontWeight="bold">
-                    P
-                  </text>
-                  <text
-                    x={p.x}
-                    y={p.y - 12}
-                    textAnchor="middle"
-                    fontSize="7.5"
-                    fill="#1F3864"
-                    fontWeight="bold"
-                  >
-                    {p.assetName.slice(0, 18)}
-                  </text>
                 </g>
               );
             })}
@@ -292,15 +316,16 @@ export const AdgAssetsPage: React.FC = () => {
         </div>
 
         <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
-          {selectedPin && (
+          {selectedAsset && (
             <div className="p-3 rounded-xl bg-[#E8EFF8] border border-[#1F3864]/30 space-y-2 text-xs">
               <div className="font-bold text-[#1F3864] flex items-center justify-between">
                 <span>PIN Aset Terpilih</span>
                 {mode === 'edit' && (
                   <button
                     onClick={() => {
-                      setPins((prev) => prev.filter((p) => p.id !== selectedPin.id));
-                      setSelectedPinId(null);
+                      setLocalAssets((prev) => prev.filter((a) => a.id !== selectedAsset.id));
+                      setSelectedId(null);
+                      setHasUnsaved(true);
                     }}
                     className="text-[#C04842] hover:underline flex items-center gap-1"
                   >
@@ -311,16 +336,17 @@ export const AdgAssetsPage: React.FC = () => {
               <label className="block font-semibold text-slate-600">Nama Aset</label>
               <input
                 disabled={mode !== 'edit'}
-                value={selectedPin.assetName}
-                onChange={(e) =>
-                  setPins((prev) =>
-                    prev.map((p) => (p.id === selectedPin.id ? { ...p, assetName: e.target.value } : p))
-                  )
-                }
+                value={selectedAsset.name}
+                onChange={(e) => {
+                  setLocalAssets((prev) =>
+                    prev.map((a) => (a.id === selectedAsset.id ? { ...a, name: e.target.value } : a))
+                  );
+                  setHasUnsaved(true);
+                }}
                 className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs disabled:bg-slate-100"
               />
               <div className="text-[11px] text-slate-500 font-mono">
-                Koordinat: ({selectedPin.x}, {selectedPin.y}) · {selectedPin.category}
+                QR: {selectedAsset.qrCode} · ({selectedAsset.x}, {selectedAsset.y})
               </div>
             </div>
           )}
@@ -338,11 +364,17 @@ export const AdgAssetsPage: React.FC = () => {
           </div>
 
           <div className="space-y-2 text-xs">
-            <div className="font-bold text-sm text-[#1F3864]">
-              Aset Terdaftar ({floorAssets.length + pins.length})
-            </div>
-            {floorAssets.map((a) => (
-              <div key={a.id} className="p-2.5 rounded-lg bg-[#F6F6F6] border border-slate-200 flex items-center gap-2">
+            <div className="font-bold text-sm text-[#1F3864]">Aset Terdaftar ({localAssets.length})</div>
+            {localAssets.map((a) => (
+              <button
+                key={a.id}
+                onClick={() => setSelectedId(a.id)}
+                className={`w-full text-left p-2.5 rounded-lg border flex items-center gap-2 ${
+                  a.id === selectedId
+                    ? 'bg-[#E8EFF8] border-[#1F3864]'
+                    : 'bg-[#F6F6F6] border-slate-200 hover:bg-slate-100'
+                }`}
+              >
                 <span
                   className="w-2.5 h-2.5 rounded-full shrink-0"
                   style={{ backgroundColor: CATEGORY_COLORS[a.category] ?? '#1F3864' }}
@@ -353,15 +385,6 @@ export const AdgAssetsPage: React.FC = () => {
                     {a.qrCode} · ({a.x}, {a.y})
                   </div>
                 </div>
-              </div>
-            ))}
-            {pins.map((p) => (
-              <button
-                key={p.id}
-                onClick={() => setSelectedPinId(p.id)}
-                className="w-full text-left p-2.5 rounded-lg bg-[#EAF4EE] border border-[#226646]/30 text-[#226646]"
-              >
-                <strong>PIN Aset: {p.assetName}</strong> di ({p.x}, {p.y})
               </button>
             ))}
           </div>
@@ -371,56 +394,156 @@ export const AdgAssetsPage: React.FC = () => {
   );
 };
 
-// ADG-05: Finalisasi & Publikasi Denah
+// ADG-05: Finalisasi & Publikasi dengan Automated System Validation
+type CheckStatus = 'idle' | 'checking' | 'pass' | 'fail';
+
+interface ValidationResult {
+  status: CheckStatus;
+  reason?: string;
+}
+
 export const AdgPublishPage: React.FC = () => {
   const { id } = useParams();
-  const { buildings, publishFloor } = useHyperview();
+  const { buildings, assets, publishFloor } = useHyperview();
   const ownerBuilding = buildings.find((b) => b.floors.some((f) => f.id === id)) ?? buildings[0];
   const floor = ownerBuilding.floors.find((f) => f.id === id) ?? ownerBuilding.floors[0];
+  const floorAssets = assets.filter((a) => a.floorId === floor.id);
   const [publishedNow, setPublishedNow] = useState(false);
 
   const checks = [
-    'Semua poligon ruangan memiliki nama & kode unik',
-    'Setiap aset memiliki kategori & koordinat (x, y) valid',
-    'Kode QR unik telah dibuat untuk seluruh aset aktif',
-    'Tidak ada tumpang tindih batas ruangan',
-  ];
-  const [checkedItems, setCheckedItems] = useState<boolean[]>(checks.map(() => false));
-  const allChecked = checkedItems.every(Boolean);
+    { key: 'rooms', label: 'Semua poligon ruangan memiliki nama & kode unik' },
+    { key: 'coords', label: 'Setiap aset memiliki kategori & koordinat (x, y) valid' },
+    { key: 'qr', label: 'Kode QR unik telah dibuat untuk seluruh aset aktif' },
+    { key: 'overlap', label: 'Tidak ada tumpang tindih batas ruangan' },
+  ] as const;
 
-  const toggleCheck = (idx: number) => {
-    setCheckedItems((prev) => prev.map((v, i) => (i === idx ? !v : v)));
+  const [results, setResults] = useState<Record<string, ValidationResult>>({
+    rooms: { status: 'idle' },
+    coords: { status: 'idle' },
+    qr: { status: 'idle' },
+    overlap: { status: 'idle' },
+  });
+
+  const runCheck = (key: string): ValidationResult => {
+    if (key === 'rooms') {
+      const empty = floor.rooms.filter((r) => !r.name.trim() || !r.code.trim());
+      if (empty.length > 0) return { status: 'fail', reason: `${empty.length} ruangan belum memiliki nama atau kode.` };
+      const codes = floor.rooms.map((r) => r.code.trim().toUpperCase());
+      const dup = codes.filter((c, i) => codes.indexOf(c) !== i);
+      if (dup.length > 0) return { status: 'fail', reason: `Kode ruangan duplikat ditemukan: ${Array.from(new Set(dup)).join(', ')}.` };
+      return { status: 'pass', reason: `${floor.rooms.length} ruangan valid & unik.` };
+    }
+    if (key === 'coords') {
+      const invalid = floorAssets.filter(
+        (a) => !a.category || a.x < 0 || a.x > 370 || a.y < 0 || a.y > 270
+      );
+      if (invalid.length > 0) {
+        return { status: 'fail', reason: `${invalid.length} aset memiliki koordinat di luar area denah atau tanpa kategori.` };
+      }
+      return { status: 'pass', reason: `${floorAssets.length} aset memiliki kategori & koordinat valid.` };
+    }
+    if (key === 'qr') {
+      const missing = floorAssets.filter((a) => !a.qrCode || !a.qrCode.trim());
+      if (missing.length > 0) return { status: 'fail', reason: `${missing.length} aset belum memiliki kode QR.` };
+      const qrs = floorAssets.map((a) => a.qrCode.trim().toUpperCase());
+      const dup = qrs.filter((q, i) => qrs.indexOf(q) !== i);
+      if (dup.length > 0) return { status: 'fail', reason: `Kode QR duplikat: ${Array.from(new Set(dup)).join(', ')}.` };
+      return { status: 'pass', reason: `Seluruh ${floorAssets.length} aset memiliki kode QR unik.` };
+    }
+    if (key === 'overlap') {
+      for (let i = 0; i < floor.rooms.length; i++) {
+        for (let j = i + 1; j < floor.rooms.length; j++) {
+          const a = floor.rooms[i];
+          const b = floor.rooms[j];
+          const overlaps =
+            a.x < b.x + b.width &&
+            a.x + a.width > b.x &&
+            a.y < b.y + b.height &&
+            a.y + a.height > b.y;
+          if (overlaps) {
+            return { status: 'fail', reason: `Ditemukan tumpang tindih antara ${a.name} (${a.code}) dan ${b.name} (${b.code}).` };
+          }
+        }
+      }
+      return { status: 'pass', reason: 'Tidak ada tumpang tindih batas ruangan.' };
+    }
+    return { status: 'pass' };
   };
+
+  const triggerSingleCheck = (key: string) => {
+    setResults((prev) => ({ ...prev, [key]: { status: 'checking' } }));
+    setTimeout(() => {
+      setResults((prev) => ({ ...prev, [key]: runCheck(key) }));
+    }, 350);
+  };
+
+  const triggerAllChecks = () => {
+    checks.forEach((c, idx) => {
+      setResults((prev) => ({ ...prev, [c.key]: { status: 'checking' } }));
+      setTimeout(() => {
+        setResults((prev) => ({ ...prev, [c.key]: runCheck(c.key) }));
+      }, (idx + 1) * 300);
+    });
+  };
+
+  const allPassed = checks.every((c) => results[c.key]?.status === 'pass');
 
   return (
     <DesktopShell
       section="building"
       title={`Finalisasi & Publikasi — ${floor.name}`}
-      subtitle={`${ownerBuilding.name} (ADG-05)`}
+      subtitle={`${ownerBuilding.name} · Validasi Otomatis Sistem (ADG-05)`}
+      actions={
+        <button
+          onClick={triggerAllChecks}
+          className="px-4 py-2 bg-[#1F3864] hover:bg-[#2E5597] text-white rounded-lg text-xs font-bold flex items-center gap-1.5"
+        >
+          <ShieldCheck className="w-4 h-4" /> Cek Semua
+        </button>
+      }
     >
-      <div className="max-w-xl bg-white rounded-xl border border-slate-200 p-6 space-y-5">
-        <div className="space-y-2">
+      <div className="max-w-2xl bg-white rounded-xl border border-slate-200 p-6 space-y-5">
+        <div className="space-y-3">
           <div className="font-bold text-sm text-[#1F3864]">
-            Checklist Kelengkapan Publikasi ({checkedItems.filter(Boolean).length}/{checks.length})
+            Validasi Otomatis Kelengkapan Publikasi ({checks.filter((c) => results[c.key]?.status === 'pass').length}/4 Lolos)
           </div>
-          {checks.map((c, idx) => (
-            <label
-              key={c}
-              className={`flex items-center gap-3 text-xs p-3 rounded-lg border cursor-pointer transition-colors ${
-                checkedItems[idx]
-                  ? 'bg-[#EAF4EE] border-[#226646]/40 text-[#226646] font-semibold'
-                  : 'bg-[#F6F6F6] border-slate-200 text-slate-700 hover:bg-slate-100'
-              }`}
-            >
-              <input
-                type="checkbox"
-                checked={checkedItems[idx]}
-                onChange={() => toggleCheck(idx)}
-                className="w-4 h-4 accent-[#226646] cursor-pointer shrink-0"
-              />
-              <span>{c}</span>
-            </label>
-          ))}
+          {checks.map((c) => {
+            const res = results[c.key];
+            return (
+              <div
+                key={c.key}
+                className={`p-3.5 rounded-xl border flex items-start justify-between gap-3 ${
+                  res.status === 'pass'
+                    ? 'bg-[#EAF4EE] border-[#226646]/40'
+                    : res.status === 'fail'
+                      ? 'bg-[#FDF1F0] border-[#C04842]/40'
+                      : 'bg-[#F8FAFC] border-slate-200'
+                }`}
+              >
+                <div className="flex items-start gap-2.5">
+                  {res.status === 'checking' && <Loader2 className="w-4 h-4 text-[#2E5597] animate-spin mt-0.5 shrink-0" />}
+                  {res.status === 'pass' && <CheckCircle2 className="w-4 h-4 text-[#226646] mt-0.5 shrink-0" />}
+                  {res.status === 'fail' && <XCircle className="w-4 h-4 text-[#C04842] mt-0.5 shrink-0" />}
+                  {res.status === 'idle' && <span className="w-4 h-4 rounded-full border-2 border-slate-300 mt-0.5 shrink-0" />}
+                  <div className="text-xs">
+                    <div className="font-bold text-[#1F3864]">{c.label}</div>
+                    {res.reason && (
+                      <div className={`mt-0.5 ${res.status === 'fail' ? 'text-[#C04842] font-medium' : 'text-[#226646]'}`}>
+                        {res.reason}
+                      </div>
+                    )}
+                    {res.status === 'idle' && <div className="text-slate-400 mt-0.5">Belum dicek oleh sistem</div>}
+                  </div>
+                </div>
+                <button
+                  onClick={() => triggerSingleCheck(c.key)}
+                  className="px-3 py-1 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-[11px] font-bold text-[#1F3864] shrink-0"
+                >
+                  Periksa
+                </button>
+              </div>
+            );
+          })}
         </div>
 
         {publishedNow || floor.status === 'published' ? (
@@ -429,7 +552,7 @@ export const AdgPublishPage: React.FC = () => {
           </div>
         ) : (
           <button
-            disabled={!allChecked}
+            disabled={!allPassed}
             onClick={() => {
               const img =
                 localStorage.getItem(`hyperview_floorplan_image_${floor.id}`) ||
@@ -445,7 +568,7 @@ export const AdgPublishPage: React.FC = () => {
             }}
             className="w-full py-3 bg-[#226646] hover:bg-[#1b5238] disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-bold rounded-xl text-sm transition-colors"
           >
-            {allChecked ? 'Publikasikan Denah Sekarang' : 'Centang Semua Checklist untuk Memublikasikan'}
+            {allPassed ? 'Publikasikan Denah Sekarang' : 'Loloskan 4/4 Validasi Sistem untuk Memublikasikan'}
           </button>
         )}
       </div>
@@ -453,7 +576,7 @@ export const AdgPublishPage: React.FC = () => {
   );
 };
 
-// ADG-06: Label QR Aset (PDF / Print Grid)
+// ADG-06: Label QR Aset (PDF / Real Scannable Vector QR Code)
 export const AdgQrLabelsPage: React.FC = () => {
   const { assets } = useHyperview();
 
@@ -461,7 +584,7 @@ export const AdgQrLabelsPage: React.FC = () => {
     <DesktopShell
       section="building"
       title="Label QR Aset (PDF)"
-      subtitle="Pratinjau grid stiker QR & kode unik aset siap cetak (ADG-06)"
+      subtitle="QR Code asli (vektor SVG) siap scan smartphone & cetak PDF tajam (ADG-06)"
       actions={
         <button
           onClick={() => window.print()}
@@ -475,13 +598,20 @@ export const AdgQrLabelsPage: React.FC = () => {
         {assets.map((a) => (
           <div
             key={a.id}
-            className="bg-white border-2 border-[#1F3864] rounded-xl p-5 flex flex-col items-center text-center gap-2"
+            className="bg-white border-2 border-[#1F3864] rounded-xl p-5 flex flex-col items-center text-center gap-2 break-inside-avoid"
           >
             <div className="text-[10px] font-bold uppercase tracking-wider text-[#2E5597]">
               Hyperview Asset Tag
             </div>
-            <div className="w-28 h-28 bg-[#F6F6F6] border border-slate-300 rounded-lg flex items-center justify-center">
-              <QrCode className="w-20 h-20 text-[#1F3864]" />
+            <div className="p-2 bg-white border border-slate-200 rounded-lg">
+              <QRCodeSVG
+                value={`https://hyperview-two.vercel.app/app/scan-qr?code=${encodeURIComponent(a.qrCode)}`}
+                size={128}
+                level="M"
+                includeMargin
+                bgColor="#FFFFFF"
+                fgColor="#000000"
+              />
             </div>
             <div className="font-mono font-bold text-sm text-[#1F3864]">{a.qrCode}</div>
             <div className="text-xs font-semibold text-[#262626]">{a.name}</div>
