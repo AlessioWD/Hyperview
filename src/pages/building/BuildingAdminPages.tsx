@@ -5,6 +5,7 @@ import { DesktopShell } from '../../components/ui/DesktopShell';
 import { useHyperview } from '../../context/HyperviewContext';
 import { Room } from '../../types/hyperview';
 import { vectorizeFloorplanToBlueprint } from '../../lib/floorplanVectorizer';
+import { detectRoomsFromImage } from '../../lib/roomDetector';
 import { NoFloorPlanModal } from '../../components/floorplan/NoFloorPlanModal';
 
 // ADG-01: Gedung, Lantai & Denah
@@ -89,6 +90,7 @@ export const AdgBuildingsPage: React.FC = () => {
 // ADG-02: Unggah Denah & Analisis AI (Drag & Drop + Crop Ratio Preset + AI Vision Vectorizer)
 export const AdgUploadAiPage: React.FC = () => {
   const navigate = useNavigate();
+  const { updateFloorRooms } = useHyperview();
   const [fileName, setFileName] = useState<string>('');
   const [fileSizeText, setFileSizeText] = useState<string>('');
   const [rawImageUrl, setRawImageUrl] = useState<string>('');
@@ -98,6 +100,7 @@ export const AdgUploadAiPage: React.FC = () => {
   const [fileError, setFileError] = useState<string>('');
   const [progress, setProgress] = useState(0);
   const [running, setRunning] = useState(false);
+  const [detectedCount, setDetectedCount] = useState(0);
 
   const processSelectedFile = (file: File) => {
     setFileError('');
@@ -159,20 +162,27 @@ export const AdgUploadAiPage: React.FC = () => {
     } catch {}
   };
 
-  const startAnalyze = () => {
+  const startAnalyze = async () => {
     if (!fileName) {
       setFileError('Silakan unggah file denah JPG/PNG/PDF terlebih dahulu.');
       return;
     }
     setRunning(true);
-    setProgress(15);
-    const steps = [35, 62, 84, 100];
-    steps.forEach((val, idx) => {
-      setTimeout(() => {
-        setProgress(val);
-        if (val === 100) setRunning(false);
-      }, (idx + 1) * 450);
-    });
+    setProgress(25);
+    const sourceUrl = rawImageUrl || previewUrl;
+    if (sourceUrl) {
+      try {
+        localStorage.setItem('hyperview_floorplan_raw_f-a1', sourceUrl);
+      } catch {}
+      const detected = await detectRoomsFromImage(sourceUrl, 'f-a1', 140);
+      setProgress(75);
+      setDetectedCount(detected.length);
+      if (detected.length > 0) {
+        await updateFloorRooms('f-a1', detected).catch(() => {});
+      }
+    }
+    setProgress(100);
+    setRunning(false);
   };
 
   const aspectClass =
@@ -287,7 +297,7 @@ export const AdgUploadAiPage: React.FC = () => {
             {progress === 100 && (
               <div className="p-4 rounded-xl bg-[#EAF4EE] border border-[#226646]/30 text-xs text-[#226646] flex items-center justify-between">
                 <span className="flex items-center gap-2 font-semibold">
-                  <CheckCircle2 className="w-4 h-4" /> 4 poligon ruangan berhasil terdeteksi!
+                  <CheckCircle2 className="w-4 h-4" /> {detectedCount} poligon ruangan berhasil terdeteksi dari gambar denah!
                 </span>
                 <button
                   onClick={() => navigate('/dashboard/building/editor/f-a1')}
