@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { MobileShell } from '../../components/ui/MobileShell';
 import { CameraQrScanner } from '../../components/qr/CameraQrScanner';
+import { extractAssetCode } from '../../lib/qrHelper';
 import { PriorityBadge, StatusBadge, formatDateTimeID } from '../../components/ui/Badges';
 import { useHyperview } from '../../context/HyperviewContext';
 import { SAMPLE_PHOTO_BEFORE } from '../../data/mockData';
@@ -245,18 +246,24 @@ export const OccFloorplanPage: React.FC = () => {
   );
 };
 
-// OCC-06: Scan QR Aset + Fallback Input Manual
+// OCC-06: Scan QR Aset + Fallback Input Manual (URL-safe extraction)
 export const OccScanQrPage: React.FC = () => {
   const navigate = useNavigate();
+  const [params] = useSearchParams();
   const { assets, findAssetByQr } = useHyperview();
-  const [manualCode, setManualCode] = useState('');
+  const [manualCode, setManualCode] = useState(params.get('code') ?? '');
   const [error, setError] = useState('');
 
-  const handleSubmit = (code: string) => {
+  const handleSubmit = (rawInput: string) => {
     setError('');
-    const found = findAssetByQr(code);
+    const extracted = extractAssetCode(rawInput);
+    if (!extracted) {
+      setError('Masukkan kode QR aset atau pindai melalui kamera.');
+      return;
+    }
+    const found = findAssetByQr(extracted);
     if (!found) {
-      setError(`Kode aset "${code}" tidak ditemukan. Coba: HV-AC-A101, HV-PRJ-A101, atau HV-SRV-A103.`);
+      setError(`Kode aset "${extracted}" tidak ditemukan. Coba: HV-AC-A101, HV-PRJ-A101, atau HV-SRV-A103.`);
       return;
     }
     navigate(`/app/report/new?assetQr=${found.qrCode}`);

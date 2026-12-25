@@ -14,6 +14,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { DesktopShell } from '../../components/ui/DesktopShell';
+import { NoFloorPlanModal } from '../../components/floorplan/NoFloorPlanModal';
 import { useHyperview } from '../../context/HyperviewContext';
 import { Asset } from '../../types/hyperview';
 
@@ -178,6 +179,7 @@ export const AdgAssetsPage: React.FC = () => {
           {toast.msg}
         </div>
       )}
+      {!blueprintUrl && floor.rooms.length === 0 && <NoFloorPlanModal />}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 bg-white rounded-xl border border-slate-200 p-5 space-y-3">
@@ -410,7 +412,14 @@ export const AdgPublishPage: React.FC = () => {
   const floorAssets = assets.filter((a) => a.floorId === floor.id);
   const [publishedNow, setPublishedNow] = useState(false);
 
+  const uploadedImage =
+    typeof window !== 'undefined'
+      ? localStorage.getItem(`hyperview_floorplan_image_${floor.id}`) ||
+        localStorage.getItem('hyperview_floorplan_image_f-a1')
+      : null;
+
   const checks = [
+    { key: 'floorplan', label: 'Denah & geometri tersedia (gambar diunggah + minimal 1 ruangan)' },
     { key: 'rooms', label: 'Semua poligon ruangan memiliki nama & kode unik' },
     { key: 'coords', label: 'Setiap aset memiliki kategori & koordinat (x, y) valid' },
     { key: 'qr', label: 'Kode QR unik telah dibuat untuk seluruh aset aktif' },
@@ -418,6 +427,7 @@ export const AdgPublishPage: React.FC = () => {
   ] as const;
 
   const [results, setResults] = useState<Record<string, ValidationResult>>({
+    floorplan: { status: 'idle' },
     rooms: { status: 'idle' },
     coords: { status: 'idle' },
     qr: { status: 'idle' },
@@ -425,6 +435,15 @@ export const AdgPublishPage: React.FC = () => {
   });
 
   const runCheck = (key: string): ValidationResult => {
+    if (key === 'floorplan') {
+      if (!uploadedImage) {
+        return { status: 'fail', reason: 'Gagal: File gambar denah belum diunggah di menu Unggah Denah & AI.' };
+      }
+      if (floor.rooms.length < 1) {
+        return { status: 'fail', reason: 'Gagal: Minimal harus ada 1 poligon ruangan pada denah.' };
+      }
+      return { status: 'pass', reason: `Gambar denah tersedia & ${floor.rooms.length} ruangan siap dipublikasikan.` };
+    }
     if (key === 'rooms') {
       const empty = floor.rooms.filter((r) => !r.name.trim() || !r.code.trim());
       if (empty.length > 0) return { status: 'fail', reason: `${empty.length} ruangan belum memiliki nama atau kode.` };
@@ -505,7 +524,7 @@ export const AdgPublishPage: React.FC = () => {
       <div className="max-w-2xl bg-white rounded-xl border border-slate-200 p-6 space-y-5">
         <div className="space-y-3">
           <div className="font-bold text-sm text-[#1F3864]">
-            Validasi Otomatis Kelengkapan Publikasi ({checks.filter((c) => results[c.key]?.status === 'pass').length}/4 Lolos)
+            Validasi Otomatis Kelengkapan Publikasi ({checks.filter((c) => results[c.key]?.status === 'pass').length}/5 Lolos)
           </div>
           {checks.map((c) => {
             const res = results[c.key];
@@ -568,7 +587,7 @@ export const AdgPublishPage: React.FC = () => {
             }}
             className="w-full py-3 bg-[#226646] hover:bg-[#1b5238] disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-bold rounded-xl text-sm transition-colors"
           >
-            {allPassed ? 'Publikasikan Denah Sekarang' : 'Loloskan 4/4 Validasi Sistem untuk Memublikasikan'}
+            {allPassed ? 'Finalisasi & Publikasikan' : 'Loloskan 5/5 Validasi Sistem untuk Memublikasikan'}
           </button>
         )}
       </div>

@@ -5,6 +5,7 @@ import { DesktopShell } from '../../components/ui/DesktopShell';
 import { useHyperview } from '../../context/HyperviewContext';
 import { Room } from '../../types/hyperview';
 import { vectorizeFloorplanToBlueprint } from '../../lib/floorplanVectorizer';
+import { NoFloorPlanModal } from '../../components/floorplan/NoFloorPlanModal';
 
 // ADG-01: Gedung, Lantai & Denah
 export const AdgBuildingsPage: React.FC = () => {
@@ -85,28 +86,37 @@ export const AdgBuildingsPage: React.FC = () => {
   );
 };
 
-// ADG-02: Unggah Denah & Analisis AI (Simulasi progress bar AI Vision)
+// ADG-02: Unggah Denah & Analisis AI (Drag & Drop + Crop Ratio Preset + AI Vision Vectorizer)
 export const AdgUploadAiPage: React.FC = () => {
   const navigate = useNavigate();
   const [fileName, setFileName] = useState<string>('');
+  const [fileSizeText, setFileSizeText] = useState<string>('');
+  const [rawImageUrl, setRawImageUrl] = useState<string>('');
   const [previewUrl, setPreviewUrl] = useState<string>('');
+  const [aspectRatio, setAspectRatio] = useState<'1:1' | '4:3' | '16:9' | 'free'>('4:3');
+  const [isDragging, setIsDragging] = useState(false);
   const [fileError, setFileError] = useState<string>('');
   const [progress, setProgress] = useState(0);
   const [running, setRunning] = useState(false);
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const processSelectedFile = (file: File) => {
     setFileError('');
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const allowed = ['image/jpeg', 'image/png', 'application/pdf'];
+    if (!allowed.includes(file.type)) {
+      setFileError('Format tidak didukung. Harap unggah file JPG, PNG, atau PDF.');
+      return;
+    }
     if (file.size > 10 * 1024 * 1024) {
       setFileError('Ukuran file maksimal 10 MB.');
       return;
     }
     setFileName(file.name);
+    setFileSizeText(`${(file.size / 1024).toFixed(1)} KB`);
     if (file.type.startsWith('image/')) {
       const reader = new FileReader();
       reader.onload = async () => {
         if (typeof reader.result === 'string') {
+          setRawImageUrl(reader.result);
           try {
             const blueprintUrl = await vectorizeFloorplanToBlueprint(reader.result);
             setPreviewUrl(blueprintUrl);
@@ -125,7 +135,35 @@ export const AdgUploadAiPage: React.FC = () => {
     }
   };
 
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) processSelectedFile(file);
+  };
+
+  const clearFile = () => {
+    setFileName('');
+    setFileSizeText('');
+    setRawImageUrl('');
+    setPreviewUrl('');
+    setProgress(0);
+    setFileError('');
+  };
+
+  const applyAspectCrop = async (ratio: '1:1' | '4:3' | '16:9' | 'free') => {
+    setAspectRatio(ratio);
+    if (!rawImageUrl) return;
+    try {
+      const blueprintUrl = await vectorizeFloorplanToBlueprint(rawImageUrl);
+      setPreviewUrl(blueprintUrl);
+      localStorage.setItem('hyperview_floorplan_image_f-a1', blueprintUrl);
+    } catch {}
+  };
+
   const startAnalyze = () => {
+    if (!fileName) {
+      setFileError('Silakan unggah file denah JPG/PNG/PDF terlebih dahulu.');
+      return;
+    }
     setRunning(true);
     setProgress(15);
     const steps = [35, 62, 84, 100];
@@ -137,16 +175,45 @@ export const AdgUploadAiPage: React.FC = () => {
     });
   };
 
+  const aspectClass =
+    aspectRatio === '1:1'
+      ? 'aspect-square'
+      : aspectRatio === '4:3'
+        ? 'aspect-[4/3]'
+        : aspectRatio === '16:9'
+          ? 'aspect-video'
+          : '';
+
   return (
     <DesktopShell
       section="building"
       title="Unggah Denah & Analisis AI"
-      subtitle="Unggah JPG/PNG/PDF untuk simulasi deteksi poligon ruangan AI Vision (ADG-02)"
+      subtitle="Drag & Drop JPG/PNG/PDF, pilih rasio crop, lalu jalankan simulasi AI Vision (ADG-02)"
     >
       <div className="max-w-2xl bg-white rounded-xl border border-slate-200 p-6 space-y-5">
-        <div className="border-2 border-dashed border-slate-300 rounded-2xl p-6 text-center space-y-3 bg-[#F6F6F6]">
+        <div
+          onDragOver={(e) => {
+            e.preventDefault();
+            setIsDragging(true);
+          }}
+          onDragLeave={() => setIsDragging(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setIsDragging(false);
+            const file = e.dataTransfer.files?.[0];
+            if (file) processSelectedFile(file);
+          }}
+          className={`rounded-2xl p-6 text-center space-y-3 transition-colors border-2 ${
+            isDragging
+              ? 'border-[#1F3864] bg-[#E8EFF8] border-solid'
+              : 'border-dashed border-slate-300 bg-[#F6F6F6]'
+          }`}
+        >
           <Upload className="w-10 h-10 mx-auto text-[#1F3864]" />
-          <div className="font-bold text-sm text-[#1F3864]">Pilih File Denah (JPG / PNG / PDF, maks. 10 MB)</div>
+          <div className="font-bold text-sm text-[#1F3864]">
+            Tarik &amp; Lepas File Denah ke Sini atau Pilih Manual
+          </div>
+          <div className="text-[11px] text-slate-500">Format: JPG, PNG, PDF · Maksimal 10 MB</div>
           <input
             type="file"
             accept=".jpg,.jpeg,.png,.pdf"
@@ -154,13 +221,45 @@ export const AdgUploadAiPage: React.FC = () => {
             className="text-xs mx-auto"
           />
           {fileError && <div className="text-xs text-[#C04842] font-semibold">{fileError}</div>}
-          {fileName && <div className="text-xs text-[#226646] font-semibold">File terpilih: {fileName}</div>}
+          {fileName && (
+            <div className="flex items-center justify-center gap-2 text-xs text-[#226646] font-semibold">
+              <span>{fileName} ({fileSizeText})</span>
+              <button
+                type="button"
+                onClick={clearFile}
+                className="text-[#C04842] hover:underline font-bold"
+              >
+                Hapus
+              </button>
+            </div>
+          )}
           {previewUrl && (
-            <img
-              src={previewUrl}
-              alt="Pratinjau denah"
-              className="max-h-56 mx-auto rounded-xl border border-slate-200 object-contain bg-white"
-            />
+            <div className="space-y-3 pt-2">
+              <div className="flex items-center justify-center gap-1.5 text-[11px]">
+                <span className="font-semibold text-slate-600">Rasio Crop:</span>
+                {(['1:1', '4:3', '16:9', 'free'] as const).map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    onClick={() => applyAspectCrop(r)}
+                    className={`px-2.5 py-1 rounded-lg border font-bold ${
+                      aspectRatio === r
+                        ? 'bg-[#1F3864] text-white border-[#1F3864]'
+                        : 'bg-white text-slate-600 border-slate-300'
+                    }`}
+                  >
+                    {r === 'free' ? 'Bebas' : r}
+                  </button>
+                ))}
+              </div>
+              <div className={`max-h-64 mx-auto overflow-hidden rounded-xl border border-slate-300 bg-white ${aspectClass}`}>
+                <img
+                  src={previewUrl}
+                  alt="Pratinjau denah blueprint"
+                  className="w-full h-full object-contain"
+                />
+              </div>
+            </div>
           )}
         </div>
 
@@ -373,6 +472,7 @@ export const AdgEditorPage: React.FC = () => {
           {toast}
         </div>
       )}
+      {!blueprintUrl && rooms.length === 0 && <NoFloorPlanModal />}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 bg-white rounded-xl border border-slate-200 p-5 space-y-3">
